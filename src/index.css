@@ -1,0 +1,156 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { font-family: 'DM Sans', sans-serif; }
+
+  body {
+    background-color: #060b14;
+    background-image:
+      radial-gradient(ellipse 110% 55% at 50% -5%, rgba(14, 165, 233, 0.13) 0%, transparent 65%),
+      radial-gradient(ellipse 55% 35% at 85% 85%, rgba(16, 185, 129, 0.07) 0%, transparent 65%),
+      radial-gradient(ellipse 45% 30% at 5% 70%, rgba(139, 92, 246, 0.05) 0%, transparent 60%);
+    min-height: 100vh;
+    color: #f1f5f9;
+  }
+}
+
+@layer utilities {
+  /* ── Glass card base ── */
+  .glass {
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.82) 0%, rgba(30, 41, 59, 0.62) 100%);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow:
+      0 4px 24px rgba(0, 0, 0, 0.35),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  }
+
+  /* ── Freelancer table number input ── */
+  .num-cell-input:hover {
+    border-color: rgba(14, 165, 233, 0.55) !important;
+    background: rgba(14, 165, 233, 0.12) !important;
+  }
+  .num-cell-input:focus {
+    border-color: rgba(14, 165, 233, 0.75) !important;
+    background: rgba(14, 165, 233, 0.15) !important;
+    box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.15);
+  }
+
+  /* ── 3D lift on hover ── */
+  .lift {
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+                box-shadow 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+                border-color 0.28s ease;
+  }
+  .lift:hover {
+    transform: translateY(-6px);
+    box-shadow:
+      0 20px 48px rgba(0, 0, 0, 0.5),
+      0 0 36px rgba(14, 165, 233, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    border-color: rgba(14, 165, 233, 0.28) !important;
+  }
+
+  /* ── Glow progress bar ── */
+  .bar-glow-emerald {
+    background: linear-gradient(90deg, #059669, #10b981, #34d399);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.65), 0 0 20px rgba(16, 185, 129, 0.3);
+  }
+  .bar-glow-amber {
+    background: linear-gradient(90deg, #d97706, #f59e0b, #fbbf24);
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.65), 0 0 20px rgba(245, 158, 11, 0.3);
+  }
+  .bar-glow-orange {
+    background: linear-gradient(90deg, #ea580c, #f97316, #fb923c);
+    box-shadow: 0 0 10px rgba(249, 115, 22, 0.65), 0 0 20px rgba(249, 115, 22, 0.3);
+  }
+  .bar-glow-red {
+    background: linear-gradient(90deg, #b91c1c, #ef4444, #f87171);
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.65), 0 0 20px rgba(239, 68, 68, 0.3);
+  }
+
+  /* ── Accent top line ── */
+  .accent-top-teal::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1.5px;
+    background: linear-gradient(90deg, transparent, #0ea5e9 40%, #10b981 60%, transparent);
+    border-radius: 9999px 9999px 0 0;
+  }
+  .accent-top-amber::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1.5px;
+    background: linear-gradient(90deg, transparent, #f59e0b 50%, transparent);
+    border-radius: 9999px 9999px 0 0;
+  }
+  .accent-top-orange::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1.5px;
+    background: linear-gradient(90deg, transparent, #f97316 50%, transparent);
+    border-radius: 9999px 9999px 0 0;
+  }
+  .accent-top-red::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1.5px;
+    background: linear-gradient(90deg, transparent, #ef4444 50%, transparent);
+    border-radius: 9999px 9999px 0 0;
+  }
+
+  /* ── Scrollbar ── */
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar { height: 5px; width: 5px; }
+  .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+  /* ── Glow text ── */
+  .glow-teal  { text-shadow: 0 0 18px rgba(14, 165, 233, 0.55); }
+  .glow-emerald { text-shadow: 0 0 18px rgba(16, 185, 129, 0.55); }
+  .glow-amber { text-shadow: 0 0 18px rgba(245, 158, 11, 0.55); }
+
+  /* ── Dot grid background on cards ── */
+  .dot-grid {
+    background-image: radial-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  /* ── Number counter animate ── */
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .slide-up { animation: slideUp 0.4s ease forwards; }
+
+  /* ── Drawer / modal slide-in ── */
+  @keyframes slideInRight {
+    from { transform: translateX(100%); }
+    to   { transform: translateX(0); }
+  }
+  @keyframes fadeInBg {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  @keyframes scaleIn {
+    from { opacity: 0; transform: scale(0.96) translateY(6px); }
+    to   { opacity: 1; transform: scale(1)    translateY(0); }
+  }
+  .drawer-enter   { animation: slideInRight 0.24s cubic-bezier(0.32, 0.72, 0, 1) both; }
+  .overlay-enter  { animation: fadeInBg     0.18s ease both; }
+  .modal-enter    { animation: scaleIn      0.20s cubic-bezier(0.32, 0.72, 0, 1) both; }
+
+  /* ── Activity row transition ── */
+  .activity-row { transition: background 0.18s ease, border-color 0.18s ease; }
+}

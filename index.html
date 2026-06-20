@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SciRio CRM Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Playfair+Display:wght@700&display=swap" rel="stylesheet" />
+    <!-- Patch Headers API before any JS module loads.
+         Browsers throw TypeError if Headers.set/append gets a character > U+00FF.
+         All real header values (JWTs, Content-Type, Prefer) are pure ASCII,
+         so stripping non-Latin chars is safe and fixes the crash. -->
+    <script>
+      (function () {
+        if (typeof Headers === 'undefined') return;
+        var _set = Headers.prototype.set;
+        var _app = Headers.prototype.append;
+        Headers.prototype.set = function (name, value) {
+          return _set.call(this, name, String(value).replace(/[^\x00-\xFF]/g, ''));
+        };
+        Headers.prototype.append = function (name, value) {
+          return _app.call(this, name, String(value).replace(/[^\x00-\xFF]/g, ''));
+        };
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
