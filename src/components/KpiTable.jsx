@@ -61,8 +61,167 @@ function EditCell({ value, type = 'text', onSave, placeholder = '', align = 'lef
   )
 }
 
+const fmtWeek = (d) => {
+  const dt = new Date(d)
+  return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+}
+const fmtMonth = (d) => {
+  const dt = new Date(d)
+  return dt.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+}
+const monthKey = (d) => d.slice(0, 7) // YYYY-MM
+
+// ── Weekly + Monthly Analysis ─────────────────────────────────────────────────
+function KpiAnalysis({ kpiHistory = [], rows = [] }) {
+  const [view, setView] = useState('weekly')
+
+  const kpiNames = useMemo(() => [...new Set(rows.map(r => r.name))], [rows])
+  const targetMap = useMemo(() => Object.fromEntries(rows.map(r => [r.name, r.target ?? 0])), [rows])
+
+  // ── Weekly data ──
+  const weeklyData = useMemo(() => {
+    const weeks = [...new Set(kpiHistory.map(r => r.weekStart))].sort().reverse()
+    return weeks.map(w => {
+      const entries = kpiHistory.filter(r => r.weekStart === w)
+      const vals = {}
+      entries.forEach(e => { vals[e.name] = e.actual })
+      return { week: w, vals }
+    })
+  }, [kpiHistory])
+
+  // ── Monthly data ──
+  const monthlyData = useMemo(() => {
+    const months = [...new Set(kpiHistory.map(r => monthKey(r.weekStart)))].sort().reverse()
+    return months.map(m => {
+      const entries = kpiHistory.filter(r => monthKey(r.weekStart) === m)
+      const vals = {}
+      kpiNames.forEach(name => {
+        const nameEntries = entries.filter(e => e.name === name)
+        vals[name] = nameEntries.reduce((s, e) => s + (e.actual || 0), 0)
+      })
+      const weekCount = [...new Set(entries.map(e => e.weekStart))].length
+      return { month: m, vals, weekCount }
+    })
+  }, [kpiHistory, kpiNames])
+
+  const glassCard = {
+    background: 'linear-gradient(135deg,rgba(15,23,42,0.85) 0%,rgba(30,41,59,0.65) 100%)',
+    backdropFilter: 'blur(20px)', border: '1px solid rgba(255,255,255,0.07)',
+    boxShadow: '0 4px 24px rgba(0,0,0,0.35)',
+  }
+
+  const data     = view === 'weekly' ? weeklyData : monthlyData
+  const labelKey = view === 'weekly' ? 'week' : 'month'
+  const fmtLabel = view === 'weekly' ? fmtWeek : fmtMonth
+
+  const visibleKpis = kpiNames.filter(name =>
+    kpiHistory.some(r => r.name === name)
+  )
+
+  if (kpiHistory.length === 0) return (
+    <div className="rounded-2xl p-8 text-center text-slate-500 text-sm" style={glassCard}>
+      No history yet — log your first weekly pulse to see analysis here.
+    </div>
+  )
+
+  return (
+    <div className="rounded-2xl overflow-hidden" style={glassCard}>
+      {/* Header */}
+      <div className="px-5 py-4 flex items-center justify-between"
+        style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+        <div>
+          <p className="text-sm font-bold text-white">KPI Analysis</p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {view === 'weekly' ? 'Week-by-week breakdown' : 'Month-by-month totals'}
+          </p>
+        </div>
+        <div className="flex items-center gap-1 p-0.5 rounded-xl" style={{ background: 'rgba(15,23,42,0.8)', border: '1px solid rgba(255,255,255,0.07)' }}>
+          {['weekly', 'monthly'].map(v => (
+            <button key={v} onClick={() => setView(v)}
+              className="text-xs font-semibold px-4 py-1.5 rounded-lg capitalize transition-all"
+              style={view === v
+                ? { background: 'rgba(14,165,233,0.2)', color: '#38bdf8', border: '1px solid rgba(14,165,233,0.35)' }
+                : { color: '#64748b', border: '1px solid transparent' }}>
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="overflow-x-auto scrollbar-thin">
+        <table className="w-full text-sm">
+          <thead>
+            <tr>
+              <th className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-widest text-slate-500 whitespace-nowrap sticky left-0"
+                style={{ background: 'rgba(15,23,42,0.9)', borderBottom: '1px solid rgba(255,255,255,0.06)', minWidth: 110 }}>
+                {view === 'weekly' ? 'Week of' : 'Month'}
+              </th>
+              {visibleKpis.map(name => (
+                <th key={name} className="px-4 py-3 text-right text-[10px] font-bold uppercase tracking-widest text-slate-500 whitespace-nowrap"
+                  style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', minWidth: 110 }}>
+                  {name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row, i) => (
+              <tr key={row[labelKey]}
+                style={{ borderBottom: '1px solid rgba(255,255,255,0.04)', background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)' }}>
+                <td className="px-4 py-3 text-xs font-semibold text-slate-300 whitespace-nowrap sticky left-0"
+                  style={{ background: i % 2 === 0 ? 'rgba(15,23,42,0.85)' : 'rgba(20,28,50,0.85)' }}>
+                  {fmtLabel(row[labelKey])}
+                  {view === 'monthly' && row.weekCount > 0 && (
+                    <span className="ml-1.5 text-[9px] text-slate-600">{row.weekCount}w</span>
+                  )}
+                </td>
+                {visibleKpis.map(name => {
+                  const val    = row.vals[name]
+                  const target = view === 'weekly' ? targetMap[name] : (targetMap[name] || 0) * (row.weekCount || 4)
+                  const pct    = (target > 0 && val != null) ? Math.round((val / target) * 100) : null
+                  const color  = pct === null ? '#64748b' : pct >= 100 ? '#10b981' : pct >= 75 ? '#f59e0b' : pct >= 50 ? '#f97316' : '#ef4444'
+                  return (
+                    <td key={name} className="px-4 py-3 text-right tabular-nums">
+                      {val != null ? (
+                        <div className="flex flex-col items-end gap-0.5">
+                          <span className="text-xs font-bold" style={{ color }}>{val.toLocaleString('en-IN')}</span>
+                          {pct !== null && (
+                            <span className="text-[9px] text-slate-600">{pct}% of target</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-700 text-xs">—</span>
+                      )}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+            {data.length === 0 && (
+              <tr>
+                <td colSpan={visibleKpis.length + 1} className="px-4 py-8 text-center text-slate-600 text-xs">
+                  No {view} data yet
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Footer note */}
+      <div className="px-4 py-2.5 text-[10px] text-slate-600"
+        style={{ borderTop: '1px solid rgba(255,255,255,0.05)', background: 'rgba(15,23,42,0.3)' }}>
+        {view === 'weekly'
+          ? 'Values vs weekly targets set in the tracker above. Log data via "Log Weekly Data".'
+          : 'Monthly totals = sum of all weeks in that month. Target = weekly target × number of weeks logged.'}
+      </div>
+    </div>
+  )
+}
+
 // ── Main KpiTable ─────────────────────────────────────────────────────────────
-export default function KpiTable({ resolvedKpis = [], rows = DEFAULT_KPI_LIST, setRows }) {
+export default function KpiTable({ resolvedKpis = [], rows = DEFAULT_KPI_LIST, setRows, kpiHistory = [] }) {
   const [sortKey, setSortKey] = useState('index')
   const [sortDir, setSortDir] = useState('asc')
 
@@ -74,6 +233,20 @@ export default function KpiTable({ resolvedKpis = [], rows = DEFAULT_KPI_LIST, s
 
   const deleteRow = (id) => {
     if (window.confirm('Delete this KPI row?')) setRows(rows.filter(r => r.id !== id))
+  }
+
+  // Moves a KPI up/down in the stored order. Snaps sort back to "#" so the new order is visible immediately.
+  const moveRow = (id, direction) => {
+    const idx = rows.findIndex(r => r.id === id)
+    if (idx < 0) return
+    const newIdx = idx + direction
+    if (newIdx < 0 || newIdx >= rows.length) return
+    const next = [...rows]
+    const [item] = next.splice(idx, 1)
+    next.splice(newIdx, 0, item)
+    setRows(next)
+    setSortKey('index')
+    setSortDir('asc')
   }
 
   const resetToDefaults = () => {
@@ -203,7 +376,7 @@ export default function KpiTable({ resolvedKpis = [], rows = DEFAULT_KPI_LIST, s
         style={{ background: 'rgba(14,165,233,0.05)', border: '1px solid rgba(14,165,233,0.12)', color: '#64748b' }}>
         <span className="text-sky-400">✎</span>
         <span>
-          Click any cell in <strong className="text-slate-400">KPI Name</strong>, <strong className="text-slate-400">Weekly Target</strong>, or <strong className="text-slate-400">Actual</strong> to edit · All changes sync instantly to Supabase
+          Click any cell in <strong className="text-slate-400">KPI Name</strong>, <strong className="text-slate-400">Weekly Target</strong>, or <strong className="text-slate-400">Actual</strong> to edit · Use <strong className="text-slate-400">▲▼</strong> to rearrange rows for easier analysis · All changes sync instantly to Supabase
         </span>
       </div>
 
@@ -243,8 +416,26 @@ export default function KpiTable({ resolvedKpis = [], rows = DEFAULT_KPI_LIST, s
                   <tr key={kpi.id}
                     style={{ borderBottom: '1px solid rgba(255,255,255,0.04)', background: rowBg }}>
 
-                    {/* Row number */}
-                    <td className="px-4 py-3 text-slate-600 text-xs tabular-nums">{i + 1}</td>
+                    {/* Row number + reorder */}
+                    <td className="px-3 py-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-slate-600 text-xs tabular-nums w-4">{i + 1}</span>
+                        <div className="flex flex-col">
+                          <button
+                            onClick={() => moveRow(kpi.id, -1)}
+                            disabled={rows.findIndex(r => r.id === kpi.id) === 0}
+                            className="text-slate-600 hover:text-sky-400 disabled:opacity-20 disabled:hover:text-slate-600 disabled:cursor-not-allowed leading-none transition-colors"
+                            style={{ fontSize: 9 }}
+                            title="Move up">▲</button>
+                          <button
+                            onClick={() => moveRow(kpi.id, 1)}
+                            disabled={rows.findIndex(r => r.id === kpi.id) === rows.length - 1}
+                            className="text-slate-600 hover:text-sky-400 disabled:opacity-20 disabled:hover:text-slate-600 disabled:cursor-not-allowed leading-none transition-colors"
+                            style={{ fontSize: 9 }}
+                            title="Move down">▼</button>
+                        </div>
+                      </div>
+                    </td>
 
                     {/* KPI Name — editable */}
                     <td className="px-3 py-2.5" style={{ minWidth: 200 }}>
@@ -332,7 +523,7 @@ export default function KpiTable({ resolvedKpis = [], rows = DEFAULT_KPI_LIST, s
                     {/* Delete */}
                     <td className="px-2 py-3">
                       <button onClick={() => deleteRow(kpi.id)}
-                        className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 hover:text-red-400 hover:bg-red-400/10 transition-all"
+                        className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-600 hover:text-red-400 hover:bg-red-400/10 transition-all"
                         title="Delete row">
                         ✕
                       </button>
@@ -366,6 +557,8 @@ export default function KpiTable({ resolvedKpis = [], rows = DEFAULT_KPI_LIST, s
           <span className="ml-auto text-slate-600">All edits sync instantly to Supabase</span>
         </div>
       </div>
+
+      <KpiAnalysis kpiHistory={kpiHistory} rows={rows} />
     </div>
   )
 }

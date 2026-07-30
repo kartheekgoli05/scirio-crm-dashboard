@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react'
 import { exportToCsv } from '../utils/exportCsv'
 import { useCrmContext } from '../context/CrmContext'
+import FreelancerRecordings from './FreelancerRecordings'
 
 const METRICS = [
   { key: 'newLeads',       label: 'New Lead Generated'    },
@@ -176,11 +177,16 @@ function AddFreelancerModal({ onAdd, onClose }) {
 export default function FreelancerTable({ freelancers: sheetFreelancers }) {
   const { freelancerList: localList, addFL, updateFL, removeFL } = useCrmContext()
   const [showAdd, setShowAdd] = useState(false)
+  const [view, setView] = useState('performance') // 'performance' | 'recordings'
 
   const allFreelancers = useMemo(() => [
     ...localList.map(f => ({ ...f, _local: true })),
     ...sheetFreelancers.map(f => ({ ...f, _sheet: true })),
   ], [localList, sheetFreelancers])
+
+  const freelancerNames = useMemo(() =>
+    [...new Set(allFreelancers.map(f => f.name).filter(Boolean))].sort()
+  , [allFreelancers])
 
   const teams = useMemo(() => METRICS.reduce((acc, m) => {
     acc[m.key] = {
@@ -218,8 +224,33 @@ export default function FreelancerTable({ freelancers: sheetFreelancers }) {
     boxShadow: '0 4px 24px rgba(0,0,0,0.35)',
   }
 
+  const tabBtnStyle = (v) => ({
+    background: view === v ? 'linear-gradient(135deg,rgba(14,165,233,0.2),rgba(16,185,129,0.12))' : 'rgba(255,255,255,0.04)',
+    border: `1px solid ${view === v ? 'rgba(14,165,233,0.35)' : 'rgba(255,255,255,0.08)'}`,
+    color: view === v ? '#38bdf8' : '#64748b',
+  })
+
   return (
     <div className="space-y-4">
+
+      {/* Sub-view toggle */}
+      <div className="flex items-center gap-2">
+        <button onClick={() => setView('performance')}
+          className="text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-all"
+          style={tabBtnStyle('performance')}>
+          📊 Performance
+        </button>
+        <button onClick={() => setView('recordings')}
+          className="text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-all"
+          style={tabBtnStyle('recordings')}>
+          🎙️ Meeting Recordings
+        </button>
+      </div>
+
+      {view === 'recordings' ? (
+        <FreelancerRecordings freelancerNames={freelancerNames} />
+      ) : (
+      <>
 
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -353,7 +384,7 @@ export default function FreelancerTable({ freelancers: sheetFreelancers }) {
                           <td rowSpan={METRICS.length} className="px-2 py-3 text-center align-top" style={{ paddingTop: 14 }}>
                             {f._local && (
                               <button onClick={() => removeFL(f._id)}
-                                className="w-6 h-6 flex items-center justify-center rounded text-slate-600 hover:text-red-400 hover:bg-red-400/10 transition-all text-xs">
+                                className="w-8 h-8 flex items-center justify-center rounded text-slate-600 hover:text-red-400 hover:bg-red-400/10 transition-all text-xs">
                                 ✕
                               </button>
                             )}
@@ -441,6 +472,8 @@ export default function FreelancerTable({ freelancers: sheetFreelancers }) {
       </div>
 
       {showAdd && <AddFreelancerModal onAdd={addFL} onClose={() => setShowAdd(false)} />}
+      </>
+      )}
     </div>
   )
 }

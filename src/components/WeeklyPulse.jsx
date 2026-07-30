@@ -29,7 +29,10 @@ export default function WeeklyPulse({ sheetComputedValues = {}, onClose, onSaved
     setForm(f => ({ ...f, [key]: val }))
   }
 
-  const handleSave = () => {
+  const [saving, setSaving] = useState(false)
+
+  const handleSave = async () => {
+    if (saving) return
     // Validation: reply rate must be 0–100
     const replyRate = Number(form.replyRate)
     if (form.replyRate !== '' && (replyRate < 0 || replyRate > 100)) {
@@ -62,9 +65,19 @@ export default function WeeklyPulse({ sheetComputedValues = {}, onClose, onSaved
     const pad = n => String(n).padStart(2, '0')
     const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
     const now = `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`
-    savePulse(pulseData)
-    snapshotWeek(weekKey, allValues)
-    saveLoggedAt(now)
+    setSaving(true)
+    // Await and check each write — these used to fire-and-forget, so a failed save (e.g. a
+    // dropped connection) still showed "✓ Saved" and closed, with the data silently lost.
+    const [pulseErr, snapshotErr] = await Promise.all([
+      savePulse(pulseData),
+      snapshotWeek(weekKey, allValues),
+    ])
+    setSaving(false)
+    if (pulseErr || snapshotErr) {
+      alert(`Save failed: ${(pulseErr || snapshotErr).message}. Please try again.`)
+      return
+    }
+    saveLoggedAt(now) // best-effort timestamp only, not worth blocking/failing the save over
 
     setSaved(true)
     setTimeout(() => { onSaved?.(); onClose() }, 900)
@@ -186,7 +199,7 @@ export default function WeeklyPulse({ sheetComputedValues = {}, onClose, onSaved
             style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
             Cancel
           </button>
-          <button onClick={handleSave} disabled={saved}
+          <button onClick={handleSave} disabled={saved || saving}
             className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-all"
             style={{
               background: saved
@@ -194,8 +207,9 @@ export default function WeeklyPulse({ sheetComputedValues = {}, onClose, onSaved
                 : 'linear-gradient(135deg,rgba(14,165,233,0.3),rgba(16,185,129,0.2))',
               border: `1px solid ${saved ? 'rgba(16,185,129,0.4)' : 'rgba(14,165,233,0.4)'}`,
               color: saved ? '#10b981' : '#38bdf8',
+              opacity: saving ? 0.6 : 1, cursor: saving ? 'not-allowed' : 'pointer',
             }}>
-            {saved ? '✓ Saved & Snapshotted' : `Save ${weekKey}`}
+            {saved ? '✓ Saved & Snapshotted' : saving ? 'Saving…' : `Save ${weekKey}`}
           </button>
         </div>
       </div>

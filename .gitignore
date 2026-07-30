@@ -4,3 +4,9 @@ dist
 .env.local
 .env.*.local
 .vercel
+
+.vercel
+
+# One-off schema migration scripts — contain a hardcoded Supabase Management API token
+# (full admin access, not just anon key). Never let these get committed.
+run-schema*.mjs

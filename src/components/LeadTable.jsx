@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react'
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { exportToCsv } from '../utils/exportCsv'
 import LeadImportModal from './LeadImportModal'
+import { useCrmContext } from '../context/CrmContext'
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
@@ -20,13 +21,16 @@ const STAGES = [
   { num: '03', name: 'Follow up needed',               short: 'Follow up',     desc: 'Email sent but no response yet.',                                           action: 'Send a follow up via email or WhatsApp.',                                                        color: { bg: 'rgba(249,115,22,0.15)',  border: 'rgba(249,115,22,0.35)',  text: '#fdba74', dot: '#f97316' } },
   { num: '04', name: 'Ready to call',                  short: 'Ready to call', desc: 'Lead responded positively.',                                                action: 'Send automated email with Zoho Bookings link for lead to pick a slot.',                          color: { bg: 'rgba(14,165,233,0.15)', border: 'rgba(14,165,233,0.35)', text: '#7dd3fc', dot: '#0ea5e9' } },
   { num: '05', name: 'Meeting Scheduled',              short: 'Meeting Set',   desc: 'Lead has booked a slot.',                                                   action: 'Prepare for discovery call. Confirmation auto-sent to lead.',                                     color: { bg: 'rgba(59,130,246,0.15)', border: 'rgba(59,130,246,0.35)', text: '#93c5fd', dot: '#3b82f6' } },
-  { num: '06', name: 'Proposal Prep',                  short: 'Proposal Prep', desc: 'Meeting done. Recording link added.',                                       action: 'Shreeraj and Ashwath notified. Start preparing proposal.',                                        color: { bg: 'rgba(168,85,247,0.15)', border: 'rgba(168,85,247,0.35)', text: '#d8b4fe', dot: '#a855f7' } },
-  { num: '07', name: 'Proposal Sent / Discussion',     short: 'Proposal Out',  desc: 'Proposal sent. Negotiating scope and pricing.',                             action: 'Follow up regularly. Update deal description after every conversation.',                         color: { bg: 'rgba(139,92,246,0.15)', border: 'rgba(139,92,246,0.35)', text: '#c4b5fd', dot: '#8b5cf6' } },
-  { num: '08', name: 'Negotiation',                    short: 'Negotiation',   desc: 'Lead is seriously interested. Final terms being discussed.',                action: 'Finalise pricing and scope with Suchitha.',                                                      color: { bg: 'rgba(236,72,153,0.15)', border: 'rgba(236,72,153,0.35)', text: '#f9a8d4', dot: '#ec4899' } },
-  { num: '09', name: 'Closed Won',                     short: 'Closed Won',    desc: 'Deal signed. Client onboarded.',                                            action: 'Hand over to delivery team. Create project in Zoho Projects.',                                   color: { bg: 'rgba(16,185,129,0.15)', border: 'rgba(16,185,129,0.35)', text: '#6ee7b7', dot: '#10b981' } },
-  { num: '10', name: 'Closed Lost',                    short: 'Closed Lost',   desc: 'Lead decided not to move forward.',                                         action: 'Document reason in description before closing.',                                                 color: { bg: 'rgba(239,68,68,0.15)',  border: 'rgba(239,68,68,0.35)',  text: '#fca5a5', dot: '#ef4444' } },
-  { num: '11', name: 'On Hold',                        short: 'On Hold',       desc: 'Interested but timing not right.',                                          action: '45-day follow up task auto-created. Check back when due.',                                       color: { bg: 'rgba(245,158,11,0.15)', border: 'rgba(245,158,11,0.35)', text: '#fcd34d', dot: '#f59e0b' } },
-  { num: '12', name: 'Dead Lead',                      short: 'Dead Lead',     desc: 'No response after 3 or more attempts.',                                     action: 'Move here only after multiple follow up attempts fail.',                                          color: { bg: 'rgba(71,85,105,0.15)',  border: 'rgba(71,85,105,0.35)',  text: '#64748b', dot: '#475569' } },
+  { num: '06', name: 'Post Call Brief',                short: 'Post Call Brief', desc: 'Call/meeting completed. Writing up outcomes and next steps.',            action: 'Write a brief summarising the call — key points, objections, next steps.',                        color: { bg: 'rgba(20,184,166,0.15)', border: 'rgba(20,184,166,0.38)', text: '#5eead4', dot: '#14b8a6' } },
+  { num: '07', name: 'Follow up post call brief',      short: 'Follow Up',     desc: 'Brief written. Following up with the lead before moving to proposal.',      action: 'Follow up with the lead based on the call brief.',                                                color: { bg: 'rgba(124,58,237,0.15)', border: 'rgba(124,58,237,0.38)', text: '#ddd6fe', dot: '#7c3aed' } },
+  { num: '08', name: 'Proposal Prep',                  short: 'Proposal Prep', desc: 'Meeting done. Recording link added.',                                       action: 'Shreeraj and Ashwath notified. Start preparing proposal.',                                        color: { bg: 'rgba(168,85,247,0.15)', border: 'rgba(168,85,247,0.35)', text: '#d8b4fe', dot: '#a855f7' } },
+  { num: '09', name: 'Proposal Sent / Discussion',     short: 'Proposal Out',  desc: 'Proposal sent. Negotiating scope and pricing.',                             action: 'Follow up regularly. Update deal description after every conversation.',                         color: { bg: 'rgba(139,92,246,0.15)', border: 'rgba(139,92,246,0.35)', text: '#c4b5fd', dot: '#8b5cf6' } },
+  { num: '10', name: 'Proposal Follow Up',             short: 'Proposal F/U',  desc: 'Proposal sent. Awaiting response from the lead.',                           action: 'Follow up with the lead on the proposal. Check for questions or objections.',                    color: { bg: 'rgba(99,102,241,0.15)', border: 'rgba(99,102,241,0.35)', text: '#a5b4fc', dot: '#6366f1' } },
+  { num: '11', name: 'Negotiation',                    short: 'Negotiation',   desc: 'Lead is seriously interested. Final terms being discussed.',                action: 'Finalise pricing and scope with Suchitha.',                                                      color: { bg: 'rgba(236,72,153,0.15)', border: 'rgba(236,72,153,0.35)', text: '#f9a8d4', dot: '#ec4899' } },
+  { num: '12', name: 'Closed Won',                     short: 'Closed Won',    desc: 'Deal signed. Client onboarded.',                                            action: 'Hand over to delivery team. Create project in Zoho Projects.',                                   color: { bg: 'rgba(16,185,129,0.15)', border: 'rgba(16,185,129,0.35)', text: '#6ee7b7', dot: '#10b981' } },
+  { num: '13', name: 'Closed Lost',                    short: 'Closed Lost',   desc: 'Lead decided not to move forward.',                                         action: 'Document reason in description before closing.',                                                 color: { bg: 'rgba(239,68,68,0.15)',  border: 'rgba(239,68,68,0.35)',  text: '#fca5a5', dot: '#ef4444' } },
+  { num: '14', name: 'On Hold',                        short: 'On Hold',       desc: 'Interested but timing not right.',                                          action: '45-day follow up task auto-created. Check back when due.',                                       color: { bg: 'rgba(245,158,11,0.15)', border: 'rgba(245,158,11,0.35)', text: '#fcd34d', dot: '#f59e0b' } },
+  { num: '15', name: 'Dead Lead',                      short: 'Dead Lead',     desc: 'No response after 3 or more attempts.',                                     action: 'Move here only after multiple follow up attempts fail.',                                          color: { bg: 'rgba(71,85,105,0.15)',  border: 'rgba(71,85,105,0.35)',  text: '#64748b', dot: '#475569' } },
 ]
 const STAGE_MAP = Object.fromEntries(STAGES.map(s => [s.name, s]))
 const getStageInfo = (n) => STAGE_MAP[n] || STAGES[0]
@@ -87,11 +91,11 @@ function StageSelector({ currentStage, onSelect, onClose }) {
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 overlay-enter"
       style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)' }}
       onClick={onClose}>
       <div ref={ref} onClick={e => e.stopPropagation()}
-        className="w-full max-w-sm max-h-[85vh] overflow-y-auto scrollbar-thin rounded-2xl"
+        className="w-full max-w-sm max-h-[85vh] overflow-y-auto scrollbar-thin rounded-2xl modal-enter"
         style={{ background: 'rgba(6,11,20,0.99)', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 24px 64px rgba(0,0,0,0.8)' }}>
         <div className="px-5 py-4 sticky top-0 z-10"
           style={{ background: 'rgba(6,11,20,0.99)', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
@@ -142,19 +146,70 @@ function StageSelector({ currentStage, onSelect, onClose }) {
 }
 
 // ── Lead Detail + Edit Drawer ─────────────────────────────────────────────
+// Defined at module scope (not inside LeadDrawer/AddLeadModal) so their identity is stable across
+// re-renders — an inline component recreated on every keystroke forces React to unmount and
+// remount the <input> inside it, which drops focus after every single character typed.
+const Section = ({ title, children }) => (
+  <div className="space-y-2">
+    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{title}</p>
+    {children}
+  </div>
+)
+
+const Field = ({ label, children }) => (
+  <div>
+    <p className="text-[10px] text-slate-600 mb-1">{label}</p>
+    {children}
+  </div>
+)
+
 function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
   const lead = getMerged(baseLead)
+  const { getContactInfo, syncLeadToContact, forceUpdateContactInfo } = useCrmContext()
   const s    = getStageInfo(lead.stage)
   const [showStageSelector, setShowStageSelector] = useState(false)
   const [newNote, setNewNote] = useState('')
+  const [editingNoteIdx, setEditingNoteIdx] = useState(null)
+  const [editingNoteText, setEditingNoteText] = useState('')
   const overdue = isOverdue(lead.followUpDate)
   const soon    = isDueSoon(lead.followUpDate)
   const done    = ACTIVITIES.filter(a => lead[a.key]).length
 
-  // Local state for text inputs — saves on blur, not per keystroke
+  // Resolve email/phone from contacts as fallback for display
+  const contactInfo = getContactInfo(lead)
+
+  // Local state for text inputs — declared before any useEffect that references them
   const [localFirst,    setLocalFirst]    = useState(lead.contactFirstName || '')
   const [localLast,     setLocalLast]     = useState(lead.contactLastName  || '')
   const [localPipeline, setLocalPipeline] = useState(String(lead.pipelineValue || ''))
+  const [localEmail,    setLocalEmail]    = useState(lead.email || contactInfo.email || '')
+  const [localPhone,    setLocalPhone]    = useState(lead.phone || contactInfo.phone || '')
+
+  // Refs for scroll preservation and textarea focus
+  const drawerRef   = useRef(null)
+  const scrollRef   = useRef(0)
+  const textareaRef = useRef(null)
+
+  // ESC key closes drawer — flush any unsaved text fields first
+  useEffect(() => {
+    const h = (e) => { if (e.key === 'Escape') { saveAllDetails(); onClose() } }
+    document.addEventListener('keydown', h)
+    return () => document.removeEventListener('keydown', h)
+  }, [onClose, localFirst, localLast, localPipeline, localEmail, localPhone])
+
+  // Save scroll position on every scroll
+  useEffect(() => {
+    const el = drawerRef.current
+    if (!el) return
+    const onScroll = () => { scrollRef.current = el.scrollTop }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [])
+
+  // Restore scroll position after every render (prevents scroll-to-top on re-render)
+  useLayoutEffect(() => {
+    if (drawerRef.current && scrollRef.current > 0) drawerRef.current.scrollTop = scrollRef.current
+  })
 
   // Re-sync local fields only when a different lead is opened
   const leadId = lead._id
@@ -162,6 +217,9 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
     setLocalFirst(lead.contactFirstName || '')
     setLocalLast(lead.contactLastName   || '')
     setLocalPipeline(String(lead.pipelineValue || ''))
+    const ci = getContactInfo(lead)
+    setLocalEmail(lead.email || ci.email || '')
+    setLocalPhone(lead.phone || ci.phone || '')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leadId])
 
@@ -169,15 +227,39 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
 
   const saveNames = () => {
     const patch = {}
-    if (localFirst !== lead.contactFirstName) patch.contactFirstName = localFirst
-    if (localLast  !== lead.contactLastName)  patch.contactLastName  = localLast
+    if (localFirst !== (lead.contactFirstName || '')) patch.contactFirstName = localFirst
+    if (localLast  !== (lead.contactLastName  || '')) patch.contactLastName  = localLast
     const full = [localFirst, localLast].filter(Boolean).join(' ')
-    if (Object.keys(patch).length) set({ ...patch, contact: full })
+    if (Object.keys(patch).length) {
+      set({ ...patch, contact: full })
+      forceUpdateContactInfo(lead, patch)
+    }
   }
   const savePipeline = () => {
     const val = parseFloat(localPipeline) || 0
-    if (val !== lead.pipelineValue) set({ pipelineValue: val })
+    if (val !== (lead.pipelineValue || 0)) set({ pipelineValue: val })
   }
+  const saveEmail = () => {
+    const v = localEmail.trim()
+    if (v !== (lead.email || '')) {
+      set({ email: v })
+      forceUpdateContactInfo(lead, { email: v })
+    }
+  }
+  const savePhone = () => {
+    const v = localPhone.trim()
+    if (v !== (lead.phone || '')) {
+      set({ phone: v })
+      forceUpdateContactInfo(lead, { phone: v })
+    }
+  }
+  const saveAllDetails = () => { saveNames(); savePipeline(); saveEmail(); savePhone() }
+
+  const namesChanged    = localFirst !== (lead.contactFirstName || '') || localLast !== (lead.contactLastName || '')
+  const pipelineChanged = (parseFloat(localPipeline) || 0) !== (lead.pipelineValue || 0)
+  const emailChanged    = localEmail.trim() !== (lead.email || '')
+  const phoneChanged    = localPhone.trim() !== (lead.phone || '')
+  const hasUnsaved      = namesChanged || pipelineChanged || emailChanged || phoneChanged
 
   const addNote = () => {
     if (!newNote.trim()) return
@@ -187,26 +269,40 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
     const current = lead.notes || ''
     set({ notes: current ? `${entry}\n\n${current}` : entry })
     setNewNote('')
+    // Keep focus on textarea so user can keep typing without scroll jumping
+    setTimeout(() => textareaRef.current?.focus(), 0)
   }
 
-  const Section = ({ title, children }) => (
-    <div className="space-y-2">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{title}</p>
-      {children}
-    </div>
-  )
+  const startEditNote = (i) => {
+    const parts = (lead.notes || '').split('\n\n')
+    const raw = parts[i] || ''
+    // Edit only the body text, keep the [date] prefix intact
+    const body = raw.startsWith('[') ? raw.replace(/^\[[^\]]+\]\s*/, '') : raw
+    setEditingNoteIdx(i)
+    setEditingNoteText(body)
+  }
 
-  const Field = ({ label, children }) => (
-    <div>
-      <p className="text-[10px] text-slate-600 mb-1">{label}</p>
-      {children}
-    </div>
-  )
+  const saveEditedNote = () => {
+    if (editingNoteIdx === null) return
+    const parts = (lead.notes || '').split('\n\n')
+    const raw = parts[editingNoteIdx] || ''
+    const prefix = raw.startsWith('[') ? raw.match(/^(\[[^\]]+\])\s*/)?.[1] + ' ' : ''
+    parts[editingNoteIdx] = prefix + editingNoteText.trim()
+    set({ notes: parts.join('\n\n') })
+    setEditingNoteIdx(null)
+    setEditingNoteText('')
+  }
+
+  const deleteNote = (i) => {
+    const parts = (lead.notes || '').split('\n\n')
+    parts.splice(i, 1)
+    set({ notes: parts.join('\n\n') })
+  }
 
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm overlay-enter" onClick={onClose} />
-      <div className="fixed top-0 right-0 bottom-0 z-50 w-full max-w-md overflow-y-auto scrollbar-thin flex flex-col drawer-enter"
+      <div ref={drawerRef} className="fixed top-0 right-0 bottom-0 z-50 w-full max-w-md overflow-y-auto scrollbar-thin flex flex-col drawer-enter"
         style={{
           background: 'linear-gradient(180deg,rgba(6,11,20,0.99) 0%,rgba(15,23,42,0.99) 100%)',
           borderLeft: '1px solid rgba(255,255,255,0.08)',
@@ -242,7 +338,7 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
                   🗑
                 </button>
               )}
-              <button onClick={onClose}
+              <button onClick={() => { saveAllDetails(); onClose() }}
                 className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-400 hover:text-white flex-shrink-0"
                 style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)' }}>
                 ✕
@@ -282,22 +378,25 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
                 <input value={localFirst}
                   onChange={e => setLocalFirst(e.target.value)}
                   onBlur={saveNames}
-                  onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-                  style={inputStyle} placeholder="Priya" />
+                  onKeyDown={e => e.key === 'Enter' && saveNames()}
+                  style={{ ...inputStyle, borderColor: namesChanged ? 'rgba(14,165,233,0.45)' : undefined }}
+                  placeholder="Priya" />
               </Field>
               <Field label="Contact Last Name">
                 <input value={localLast}
                   onChange={e => setLocalLast(e.target.value)}
                   onBlur={saveNames}
-                  onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-                  style={inputStyle} placeholder="Sharma" />
+                  onKeyDown={e => e.key === 'Enter' && saveNames()}
+                  style={{ ...inputStyle, borderColor: namesChanged ? 'rgba(14,165,233,0.45)' : undefined }}
+                  placeholder="Sharma" />
               </Field>
               <Field label="Pipeline Value (₹)">
                 <input type="number" value={localPipeline}
                   onChange={e => setLocalPipeline(e.target.value)}
                   onBlur={savePipeline}
-                  onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-                  style={inputStyle} placeholder="e.g. 450000" />
+                  onKeyDown={e => e.key === 'Enter' && savePipeline()}
+                  style={{ ...inputStyle, borderColor: pipelineChanged ? 'rgba(14,165,233,0.45)' : undefined }}
+                  placeholder="e.g. 450000" />
               </Field>
               <Field label="Deal Status">
                 <select value={lead.dealStatus || 'Active'}
@@ -320,7 +419,42 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
                   {lead.source}
                 </div>
               </Field>
+              <Field label="Email">
+                <input
+                  type="email"
+                  value={localEmail}
+                  onChange={e => setLocalEmail(e.target.value)}
+                  onBlur={saveEmail}
+                  onKeyDown={e => e.key === 'Enter' && saveEmail()}
+                  style={{ ...inputStyle, borderColor: emailChanged ? 'rgba(14,165,233,0.45)' : undefined }}
+                  placeholder="contact@company.com"
+                />
+              </Field>
+              <Field label="Phone">
+                <input
+                  type="tel"
+                  value={localPhone}
+                  onChange={e => setLocalPhone(e.target.value)}
+                  onBlur={savePhone}
+                  onKeyDown={e => e.key === 'Enter' && savePhone()}
+                  style={{ ...inputStyle, borderColor: phoneChanged ? 'rgba(14,165,233,0.45)' : undefined }}
+                  placeholder="+91 98765 43210"
+                />
+              </Field>
             </div>
+            {/* Save button — appears when contact name or pipeline value have unsaved changes */}
+            <button
+              onClick={saveAllDetails}
+              disabled={!hasUnsaved}
+              className="w-full mt-1 py-2 rounded-xl text-xs font-bold transition-all"
+              style={{
+                background: hasUnsaved ? 'rgba(14,165,233,0.18)' : 'rgba(255,255,255,0.03)',
+                border: `1px solid ${hasUnsaved ? 'rgba(14,165,233,0.4)' : 'rgba(255,255,255,0.06)'}`,
+                color: hasUnsaved ? '#38bdf8' : '#334155',
+                cursor: hasUnsaved ? 'pointer' : 'default',
+              }}>
+              {hasUnsaved ? '💾 Save Changes' : '✓ All changes saved'}
+            </button>
           </Section>
 
           {/* ── Follow-up Date ── */}
@@ -382,6 +516,7 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
               style={{ background: 'rgba(14,165,233,0.06)', border: '1px solid rgba(14,165,233,0.15)' }}>
               <p className="text-[10px] text-sky-400 font-semibold uppercase tracking-wider">Add Note</p>
               <textarea
+                ref={textareaRef}
                 value={newNote}
                 onChange={e => setNewNote(e.target.value)}
                 placeholder="Type a note… (what happened, next steps, context)"
@@ -392,7 +527,10 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
               />
               <div className="flex items-center justify-between">
                 <span className="text-[10px] text-slate-600">Ctrl+Enter to save</span>
-                <button onClick={addNote} disabled={!newNote.trim()}
+                <button
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={addNote}
+                  disabled={!newNote.trim()}
                   className="text-xs font-semibold px-4 py-1.5 rounded-lg transition-all"
                   style={{
                     background: newNote.trim() ? 'rgba(14,165,233,0.2)' : 'rgba(255,255,255,0.04)',
@@ -409,16 +547,82 @@ function LeadDrawer({ lead: baseLead, getMerged, update, onClose, onDelete }) {
             {lead.notes ? (
               <div className="space-y-2">
                 {lead.notes.split('\n\n').map((note, i) => (
-                  <div key={i} className="rounded-xl px-4 py-3 text-sm leading-relaxed text-slate-300"
+                  <div key={i} className="rounded-xl px-4 py-3 text-sm leading-relaxed"
                     style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }}>
-                    {note.startsWith('[') ? (
-                      <>
-                        <span className="text-[10px] font-bold text-slate-500 block mb-1">
-                          {note.match(/\[([^\]]+)\]/)?.[1]}
-                        </span>
-                        <span>{note.replace(/\[[^\]]+\]\s*/, '')}</span>
-                      </>
-                    ) : note}
+                    {editingNoteIdx === i ? (
+                      /* ── Inline edit mode ── */
+                      <div className="space-y-2">
+                        {note.startsWith('[') && (
+                          <span className="text-[10px] font-bold text-slate-500 block">
+                            {note.match(/\[([^\]]+)\]/)?.[1]}
+                          </span>
+                        )}
+                        <textarea
+                          autoFocus
+                          value={editingNoteText}
+                          onChange={e => setEditingNoteText(e.target.value)}
+                          rows={3}
+                          className="w-full resize-none focus:outline-none text-sm leading-relaxed scrollbar-thin text-slate-200"
+                          style={{ background: 'rgba(6,11,20,0.7)', border: '1px solid rgba(14,165,233,0.35)', borderRadius: 8, padding: '8px 10px' }}
+                          onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) saveEditedNote() }}
+                        />
+                        <div className="flex items-center gap-2 justify-end">
+                          <span className="text-[10px] text-slate-600">Ctrl+Enter to save</span>
+                          <button
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={() => { setEditingNoteIdx(null); setEditingNoteText('') }}
+                            className="text-xs font-semibold px-3 py-1 rounded-lg"
+                            style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', color: '#64748b', cursor: 'pointer' }}>
+                            Cancel
+                          </button>
+                          <button
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={saveEditedNote}
+                            disabled={!editingNoteText.trim()}
+                            className="text-xs font-semibold px-3 py-1 rounded-lg"
+                            style={{
+                              background: editingNoteText.trim() ? 'rgba(14,165,233,0.2)' : 'rgba(255,255,255,0.04)',
+                              border: `1px solid ${editingNoteText.trim() ? 'rgba(14,165,233,0.3)' : 'rgba(255,255,255,0.06)'}`,
+                              color: editingNoteText.trim() ? '#38bdf8' : '#475569',
+                              cursor: editingNoteText.trim() ? 'pointer' : 'not-allowed',
+                            }}>
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      /* ── Read mode ── */
+                      <div className="flex items-start gap-2 group">
+                        <div className="flex-1 min-w-0 text-slate-300">
+                          {note.startsWith('[') ? (
+                            <>
+                              <span className="text-[10px] font-bold text-slate-500 block mb-1">
+                                {note.match(/\[([^\]]+)\]/)?.[1]}
+                              </span>
+                              <span>{note.replace(/\[[^\]]+\]\s*/, '')}</span>
+                            </>
+                          ) : note}
+                        </div>
+                        <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={() => startEditNote(i)}
+                            title="Edit note"
+                            className="w-8 h-8 flex items-center justify-center rounded text-slate-500 hover:text-sky-400 transition-colors"
+                            style={{ background: 'rgba(255,255,255,0.04)', fontSize: 11 }}>
+                            ✏
+                          </button>
+                          <button
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={() => deleteNote(i)}
+                            title="Delete note"
+                            className="w-8 h-8 flex items-center justify-center rounded text-slate-500 hover:text-red-400 transition-colors"
+                            style={{ background: 'rgba(255,255,255,0.04)', fontSize: 11 }}>
+                            🗑
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -465,6 +669,239 @@ function StageBadge({ stageName, onClick }) {
   )
 }
 
+// ── Board Notes Popup ─────────────────────────────────────────────────────
+function NotesPopup({ initialNotes, company, onSave, onClose }) {
+  const [notes, setNotes]         = useState(initialNotes || '')
+  const [newNote, setNewNote]     = useState('')
+  const [editIdx, setEditIdx]     = useState(null)
+  const [editText, setEditText]   = useState('')
+  const textRef = useRef()
+
+  // Sync if Supabase realtime updates the notes while popup is open (and user isn't mid-edit)
+  useEffect(() => {
+    if (editIdx === null && !newNote) setNotes(initialNotes || '')
+  }, [initialNotes])
+
+  const parts = notes ? notes.split('\n\n') : []
+
+  const push = (updated) => { setNotes(updated); onSave(updated) }
+
+  const addNote = () => {
+    if (!newNote.trim()) return
+    const d = new Date()
+    const ts = `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
+    const entry = `[${ts}] ${newNote.trim()}`
+    push(notes ? `${entry}\n\n${notes}` : entry)
+    setNewNote('')
+    setTimeout(() => textRef.current?.focus(), 0)
+  }
+
+  const startEdit = (i) => {
+    const raw = parts[i] || ''
+    setEditIdx(i)
+    setEditText(raw.startsWith('[') ? raw.replace(/^\[[^\]]+\]\s*/, '') : raw)
+  }
+
+  const saveEdit = () => {
+    if (editIdx === null) return
+    const raw = parts[editIdx] || ''
+    const prefix = raw.startsWith('[') ? (raw.match(/^(\[[^\]]+\])\s*/)?.[1] + ' ') : ''
+    const updated = [...parts]
+    updated[editIdx] = prefix + editText.trim()
+    push(updated.join('\n\n'))
+    setEditIdx(null)
+    setEditText('')
+  }
+
+  const deleteNote = (i) => {
+    const updated = [...parts]
+    updated.splice(i, 1)
+    push(updated.join('\n\n'))
+  }
+
+  return (
+    <>
+      <div className="fixed inset-0 z-[60] overlay-enter" onClick={onClose} />
+      <div className="fixed inset-0 z-[61] flex items-center justify-center p-4 pointer-events-none">
+        <div
+          className="w-full max-w-sm rounded-2xl flex flex-col pointer-events-auto modal-enter"
+          style={{ background: 'rgba(6,11,20,0.99)', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 24px 64px rgba(0,0,0,0.8)', maxHeight: '80vh' }}
+          onClick={e => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="px-4 py-3 flex items-center justify-between flex-shrink-0"
+            style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+            <div>
+              <p className="text-xs font-bold text-white">📝 Notes</p>
+              <p className="text-[10px] text-slate-500 mt-0.5 truncate">{company}</p>
+            </div>
+            <button onClick={onClose}
+              className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-white transition-colors"
+              style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', fontSize: 13 }}>✕</button>
+          </div>
+
+          {/* Add note */}
+          <div className="px-4 pt-3 pb-2 flex-shrink-0 space-y-2">
+            <textarea
+              ref={textRef}
+              value={newNote}
+              onChange={e => setNewNote(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) addNote() }}
+              placeholder="Add a note… (Ctrl+Enter to save)"
+              rows={2}
+              className="w-full resize-none focus:outline-none text-xs leading-relaxed placeholder-slate-600 scrollbar-thin text-slate-200"
+              style={{ background: 'rgba(15,23,42,0.8)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 10px' }}
+            />
+            <button
+              onMouseDown={e => e.preventDefault()}
+              onClick={addNote}
+              disabled={!newNote.trim()}
+              className="w-full py-1.5 rounded-lg text-xs font-bold transition-all"
+              style={{
+                background: newNote.trim() ? 'rgba(14,165,233,0.2)' : 'rgba(255,255,255,0.04)',
+                border: `1px solid ${newNote.trim() ? 'rgba(14,165,233,0.3)' : 'rgba(255,255,255,0.06)'}`,
+                color: newNote.trim() ? '#38bdf8' : '#475569',
+                cursor: newNote.trim() ? 'pointer' : 'not-allowed',
+              }}>
+              + Add Note
+            </button>
+          </div>
+
+          {/* Notes list */}
+          <div className="flex-1 overflow-y-auto scrollbar-thin px-4 pb-4 space-y-2">
+            {parts.length === 0 && (
+              <p className="text-[10px] text-slate-600 text-center py-2">No notes yet</p>
+            )}
+            {parts.map((note, i) => (
+              <div key={i} className="rounded-xl px-3 py-2.5 text-xs leading-relaxed"
+                style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                {editIdx === i ? (
+                  <div className="space-y-2">
+                    {note.startsWith('[') && (
+                      <span className="text-[10px] font-bold text-slate-500 block">
+                        {note.match(/\[([^\]]+)\]/)?.[1]}
+                      </span>
+                    )}
+                    <textarea
+                      autoFocus
+                      value={editText}
+                      onChange={e => setEditText(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) saveEdit() }}
+                      rows={3}
+                      className="w-full resize-none focus:outline-none text-xs leading-relaxed scrollbar-thin text-slate-200"
+                      style={{ background: 'rgba(6,11,20,0.7)', border: '1px solid rgba(14,165,233,0.35)', borderRadius: 6, padding: '6px 8px' }}
+                    />
+                    <div className="flex gap-2 justify-end">
+                      <button onMouseDown={e => e.preventDefault()} onClick={() => { setEditIdx(null); setEditText('') }}
+                        className="px-2.5 py-1 rounded-lg text-[10px] font-semibold"
+                        style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', color: '#64748b', cursor: 'pointer' }}>
+                        Cancel
+                      </button>
+                      <button onMouseDown={e => e.preventDefault()} onClick={saveEdit} disabled={!editText.trim()}
+                        className="px-2.5 py-1 rounded-lg text-[10px] font-semibold"
+                        style={{
+                          background: editText.trim() ? 'rgba(14,165,233,0.2)' : 'rgba(255,255,255,0.04)',
+                          border: `1px solid ${editText.trim() ? 'rgba(14,165,233,0.3)' : 'rgba(255,255,255,0.06)'}`,
+                          color: editText.trim() ? '#38bdf8' : '#475569',
+                          cursor: editText.trim() ? 'pointer' : 'not-allowed',
+                        }}>
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-1.5 group">
+                    <div className="flex-1 min-w-0 text-slate-300">
+                      {note.startsWith('[') ? (
+                        <>
+                          <span className="text-[10px] font-bold text-slate-500 block mb-0.5">
+                            {note.match(/\[([^\]]+)\]/)?.[1]}
+                          </span>
+                          <span>{note.replace(/\[[^\]]+\]\s*/, '')}</span>
+                        </>
+                      ) : note}
+                    </div>
+                    <div className="flex gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onMouseDown={e => e.preventDefault()} onClick={() => startEdit(i)}
+                        title="Edit" className="w-5 h-5 flex items-center justify-center rounded text-slate-500 hover:text-sky-400 transition-colors"
+                        style={{ background: 'rgba(255,255,255,0.05)', fontSize: 10 }}>✏</button>
+                      <button onMouseDown={e => e.preventDefault()} onClick={() => deleteNote(i)}
+                        title="Delete" className="w-5 h-5 flex items-center justify-center rounded text-slate-500 hover:text-red-400 transition-colors"
+                        style={{ background: 'rgba(255,255,255,0.05)', fontSize: 10 }}>🗑</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+// ── Kanban Card Quick Edit ────────────────────────────────────────────────
+function CardQuickEdit({ lead, merged, update, onClose }) {
+  const [localPipeline, setLocalPipeline] = useState(String(merged.pipelineValue || ''))
+  const [localStatus,   setLocalStatus]   = useState(merged.dealStatus   || 'Active')
+  const [localDate,     setLocalDate]     = useState(merged.followUpDate || '')
+  const [localAssigned, setLocalAssigned] = useState(merged.assignedTo   || '')
+
+  useEffect(() => {
+    const h = e => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', h)
+    return () => document.removeEventListener('keydown', h)
+  }, [onClose])
+
+  const handleSave = () => {
+    const changes = {}
+    const pv = parseFloat(localPipeline) || 0
+    if (pv !== (merged.pipelineValue || 0))          changes.pipelineValue = pv
+    if (localStatus   !== (merged.dealStatus   || 'Active')) changes.dealStatus   = localStatus
+    if (localDate     !== (merged.followUpDate || ''))       changes.followUpDate = localDate
+    if (localAssigned !== (merged.assignedTo   || ''))       changes.assignedTo   = localAssigned
+    if (Object.keys(changes).length) update(lead, changes)
+    onClose()
+  }
+
+  const popupInput = { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', outline: 'none', color: '#f1f5f9', borderRadius: 8, padding: '6px 10px', fontSize: 13, width: '100%' }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overlay-enter" style={{ background: 'rgba(0,0,0,0.55)' }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} className="modal-enter" style={{ background: '#0f172a', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 14, padding: 18, width: 256, boxShadow: '0 20px 60px rgba(0,0,0,0.6)' }}>
+        <div className="flex items-center justify-between mb-3">
+          <span style={{ fontWeight: 700, color: '#f1f5f9', fontSize: 14 }}>✎ Quick Edit</span>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#64748b', fontSize: 14, cursor: 'pointer', padding: '0 2px' }}>✕</button>
+        </div>
+        <p style={{ fontSize: 11, color: '#38bdf8', marginBottom: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{merged.company}</p>
+
+        <label style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Pipeline Value (₹)</label>
+        <input type="number" value={localPipeline} onChange={e => setLocalPipeline(e.target.value)} style={{ ...popupInput, marginBottom: 10 }} />
+
+        <label style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Deal Status</label>
+        <select value={localStatus} onChange={e => setLocalStatus(e.target.value)} style={{ ...popupInput, marginBottom: 10, background: '#1e293b' }}>
+          {DEAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+
+        <label style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Follow-up Date</label>
+        <input type="date" value={localDate} onChange={e => setLocalDate(e.target.value)} style={{ ...popupInput, marginBottom: 10, colorScheme: 'dark' }} />
+
+        <label style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Assigned To</label>
+        <input type="text" value={localAssigned} onChange={e => setLocalAssigned(e.target.value)} placeholder="e.g. Arjun" style={{ ...popupInput, marginBottom: 14 }} />
+
+        <div className="flex gap-2">
+          <button onClick={handleSave} style={{ flex: 1, padding: '7px 0', borderRadius: 8, fontSize: 13, fontWeight: 700, background: 'rgba(14,165,233,0.18)', border: '1px solid rgba(14,165,233,0.45)', color: '#38bdf8', cursor: 'pointer' }}>
+            💾 Save
+          </button>
+          <button onClick={onClose} style={{ padding: '7px 12px', borderRadius: 8, fontSize: 13, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#64748b', cursor: 'pointer' }}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── Kanban Card ───────────────────────────────────────────────────────────
 function KanbanCard({ lead, getMerged, update, onOpen, selectedIds, toggleSelect }) {
   const d = getMerged(lead)
@@ -473,12 +910,14 @@ function KanbanCard({ lead, getMerged, update, onOpen, selectedIds, toggleSelect
   const soon      = isDueSoon(d.followUpDate)
   const done      = ACTIVITIES.filter(a => d[a.key]).length
   const isSelected = lead._source === 'db' && selectedIds?.has(lead._id)
-  const [showStage, setShowStage] = useState(false)
+  const [showStage,     setShowStage]     = useState(false)
+  const [showNotes,     setShowNotes]     = useState(false)
+  const [showQuickEdit, setShowQuickEdit] = useState(false)
 
   return (
     <>
       <div onClick={() => onOpen(lead)}
-        className="relative rounded-xl p-3.5 cursor-pointer mb-2.5 transition-all duration-200"
+        className="relative rounded-xl p-3.5 cursor-pointer mb-2.5 transition-all duration-200 group/card"
         style={{ background: 'linear-gradient(135deg,rgba(15,23,42,0.9),rgba(30,41,59,0.7))', border: isSelected ? '1px solid rgba(239,68,68,0.45)' : '1px solid rgba(255,255,255,0.07)', boxShadow: '0 2px 12px rgba(0,0,0,0.3)' }}
         onMouseEnter={e => { e.currentTarget.style.transform='translateY(-2px)'; if (!isSelected) e.currentTarget.style.borderColor='rgba(14,165,233,0.25)' }}
         onMouseLeave={e => { e.currentTarget.style.transform='translateY(0)'; e.currentTarget.style.borderColor=isSelected?'rgba(239,68,68,0.45)':'rgba(255,255,255,0.07)' }}
@@ -489,8 +928,8 @@ function KanbanCard({ lead, getMerged, update, onOpen, selectedIds, toggleSelect
               className="cursor-pointer w-3.5 h-3.5" style={{ accentColor: '#ef4444' }} />
           </div>
         )}
-        <div className="flex items-start justify-between gap-2 mb-1.5">
-          <p className="font-semibold text-white text-sm leading-tight truncate pr-5">{d.company}</p>
+        <div className={`flex items-start justify-between gap-2 mb-1.5 ${lead._source === 'db' ? 'pr-5' : ''}`}>
+          <p className="font-semibold text-white text-sm leading-tight truncate">{d.company}</p>
           <span className="text-xs font-bold flex-shrink-0" style={{ color: '#38bdf8' }}>{formatPipeline(d.pipelineValue)}</span>
         </div>
         <p className="text-xs text-slate-500 mb-3 truncate">
@@ -516,7 +955,28 @@ function KanbanCard({ lead, getMerged, update, onOpen, selectedIds, toggleSelect
             {overdue ? '⚠ Overdue ·' : '📅'} {formatDate(d.followUpDate)}
           </div>
         )}
-        {d.notes && <p className="mt-1.5 text-[10px] text-slate-600 truncate">📝 {d.notes.split('\n\n')[0].replace(/\[[^\]]+\]\s*/,'')}</p>}
+        <div className="mt-1.5 flex items-center justify-between gap-1 group/notes">
+          {d.notes
+            ? <p className="text-[10px] text-slate-600 truncate flex-1">📝 {d.notes.split('\n\n')[0].replace(/\[[^\]]+\]\s*/,'')}</p>
+            : <p className="text-[10px] text-slate-700 flex-1">📝 No notes</p>
+          }
+          <button
+            onClick={e => { e.stopPropagation(); setShowNotes(true) }}
+            className="flex-shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded opacity-0 group-hover/notes:opacity-100 transition-opacity hover:text-sky-400"
+            style={{ background: 'rgba(14,165,233,0.1)', border: '1px solid rgba(14,165,233,0.2)', color: '#38bdf8' }}
+            title="Edit notes">
+            ✏
+          </button>
+        </div>
+        <div className="mt-2 flex justify-end opacity-0 group-hover/card:opacity-100 transition-opacity">
+          <button
+            onClick={e => { e.stopPropagation(); setShowQuickEdit(true) }}
+            className="text-[10px] font-semibold px-2 py-0.5 rounded hover:text-sky-300 transition-colors"
+            style={{ background: 'rgba(14,165,233,0.08)', border: '1px solid rgba(14,165,233,0.2)', color: '#38bdf8' }}
+            title="Edit pipeline value, status, date, assigned to">
+            ✎ Edit Fields
+          </button>
+        </div>
       </div>
       {showStage && (
         <StageSelector
@@ -525,13 +985,29 @@ function KanbanCard({ lead, getMerged, update, onOpen, selectedIds, toggleSelect
           onClose={() => setShowStage(false)}
         />
       )}
+      {showNotes && (
+        <NotesPopup
+          initialNotes={d.notes}
+          company={d.company}
+          onSave={notes => update(lead, { notes })}
+          onClose={() => setShowNotes(false)}
+        />
+      )}
+      {showQuickEdit && (
+        <CardQuickEdit
+          lead={lead}
+          merged={d}
+          update={update}
+          onClose={() => setShowQuickEdit(false)}
+        />
+      )}
     </>
   )
 }
 
 // ── Kanban Column ─────────────────────────────────────────────────────────
 function KanbanColumn({ stage, leads, getMerged, update, onOpen, selectedIds, toggleSelect }) {
-  const mergedLeads = leads.map(l => getMerged(l))
+  const mergedLeads = useMemo(() => leads.map(l => getMerged(l)), [leads, getMerged])
   const total   = mergedLeads.reduce((s, l) => s + (l.pipelineValue || 0), 0)
   const overdue = mergedLeads.filter(l => isOverdue(l.followUpDate)).length
 
@@ -553,7 +1029,7 @@ function KanbanColumn({ stage, leads, getMerged, update, onOpen, selectedIds, to
       <div className="flex-1 overflow-y-auto scrollbar-thin p-2" style={{ minHeight: 80, maxHeight: 'calc(100vh - 300px)' }}>
         {leads.length === 0
           ? <p className="text-[11px] text-slate-600 text-center py-6">No leads</p>
-          : leads.map((l, i) => <KanbanCard key={i} lead={l} getMerged={getMerged} update={update} onOpen={onOpen} selectedIds={selectedIds} toggleSelect={toggleSelect} />)
+          : leads.map(l => <KanbanCard key={l._id || l.company} lead={l} getMerged={getMerged} update={update} onOpen={onOpen} selectedIds={selectedIds} toggleSelect={toggleSelect} />)
         }
       </div>
     </div>
@@ -592,7 +1068,7 @@ function SequencesView({ leads, getMerged, onOpen, selectedIds, toggleSelect }) 
         const s          = getStageInfo(d.stage)
 
         return (
-          <div key={i} onClick={() => onOpen(l)}
+          <div key={l._id || `${l.company}-${l.dateAdded}`} onClick={() => onOpen(l)}
             className="flex items-center gap-4 px-5 py-3.5 cursor-pointer transition-colors"
             style={{ borderBottom: '1px solid rgba(255,255,255,0.04)', background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)' }}
             onMouseEnter={e => e.currentTarget.style.background = 'rgba(14,165,233,0.05)'}
@@ -705,18 +1181,11 @@ function AddLeadModal({ onAdd, onClose }) {
     onClose()
   }
 
-  const Field = ({ label, children }) => (
-    <div>
-      <p className="text-[10px] text-slate-600 mb-1.5">{label}</p>
-      {children}
-    </div>
-  )
-
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm overlay-enter" onClick={onClose} />
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
-        <div className="relative w-full max-w-lg rounded-2xl overflow-hidden" onClick={e => e.stopPropagation()}
+        <div className="relative w-full max-w-lg rounded-2xl overflow-hidden modal-enter" onClick={e => e.stopPropagation()}
           style={{ background: 'rgba(6,11,20,0.99)', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 24px 64px rgba(0,0,0,0.8)' }}>
           <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg,transparent,rgba(14,165,233,0.6),transparent)' }} />
 
@@ -820,8 +1289,78 @@ const Sel = ({ value, onChange, options, label }) => (
   </select>
 )
 
+// ── Import History Modal ──────────────────────────────────────────────────
+function timeAgo(iso) {
+  const diff = Date.now() - new Date(iso).getTime()
+  const mins = Math.floor(diff / 60000)
+  if (mins < 1)   return 'just now'
+  if (mins < 60)  return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24)   return `${hrs}h ago`
+  return `${Math.floor(hrs / 24)}d ago`
+}
+
+function ImportHistoryModal({ batches, undoneIds, undoingId, onUndo, onClose }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)' }}
+      onClick={onClose}>
+      <div onClick={e => e.stopPropagation()}
+        className="w-full max-w-lg max-h-[80vh] flex flex-col rounded-2xl overflow-hidden"
+        style={{ background: 'rgba(6,11,20,0.99)', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 24px 64px rgba(0,0,0,0.8)' }}>
+
+        <div className="px-6 py-4 flex items-center justify-between flex-shrink-0"
+          style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+          <div>
+            <h3 className="text-base font-bold text-white">Import History</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Permanent log · undo an entire import in one click</p>
+          </div>
+          <button onClick={onClose} className="text-slate-500 hover:text-white text-xl leading-none">✕</button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-2">
+          {batches.length === 0 ? (
+            <p className="text-xs text-slate-600 text-center py-6">No imports recorded yet</p>
+          ) : batches.map(b => {
+            const isUndone = undoneIds?.has(b.id)
+            return (
+              <div key={b.id} className="flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+                style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)', opacity: isUndone ? 0.55 : 1 }}>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white truncate">{b.filename || 'Unnamed import'}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">{b.item_count} lead{b.item_count !== 1 ? 's' : ''} · {timeAgo(b.created_at)}</p>
+                </div>
+                {isUndone ? (
+                  <span className="flex-shrink-0 text-xs font-bold px-3 py-1.5 rounded-xl"
+                    style={{ background: 'rgba(100,116,139,0.15)', border: '1px solid rgba(100,116,139,0.3)', color: '#94a3b8' }}>
+                    ✓ Undone
+                  </span>
+                ) : (
+                  <button
+                    disabled={undoingId === b.id}
+                    onClick={() => onUndo(b)}
+                    className="flex-shrink-0 text-xs font-bold px-3 py-1.5 rounded-xl transition-all"
+                    style={{
+                      background: undoingId === b.id ? 'rgba(255,255,255,0.05)' : 'rgba(239,68,68,0.15)',
+                      border: `1px solid ${undoingId === b.id ? 'rgba(255,255,255,0.08)' : 'rgba(239,68,68,0.35)'}`,
+                      color: undoingId === b.id ? '#475569' : '#f87171',
+                      cursor: undoingId === b.id ? 'not-allowed' : 'pointer',
+                    }}>
+                    {undoingId === b.id ? 'Undoing…' : '↩ Undo Import'}
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── Main component ────────────────────────────────────────────────────────
 export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, deleteLead, bulkAddLeads, getOverrideMerged, updateOverride }) {
+  const { importBatches, undoneBatchIds, undoImportBatch } = useCrmContext()
   const [viewMode,    setViewMode]    = useState('table')
   const [industry,    setIndustry]    = useState('All')
   const [source,      setSource]      = useState('All')
@@ -832,9 +1371,17 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
   const [showOverdue, setShowOverdue] = useState(false)
   const [stagePicker, setStagePicker] = useState(null)
   const [showImport,  setShowImport]  = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [undoingId,   setUndoingId]   = useState(null)
   const [showAddLead,     setShowAddLead]     = useState(false)
   const [selectedIds,     setSelectedIds]     = useState(new Set())
+  const [bulkDeleting,    setBulkDeleting]     = useState(false)
   const [showFollowUpBar, setShowFollowUpBar] = useState(true)
+
+  const leadBatches = useMemo(
+    () => (importBatches || []).filter(b => b.type === 'leads'),
+    [importBatches]
+  )
 
   useEffect(() => { setSelectedIds(new Set()) }, [viewMode])
 
@@ -844,11 +1391,14 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
   }
 
   // DB leads are canonical (no overrides); sheet leads use Supabase overrides
-  const getMerged = (lead) => lead._source === 'db' ? lead : (getOverrideMerged ? getOverrideMerged(lead) : lead)
-  const update = (lead, fields) => {
+  const getMerged = useCallback(
+    (lead) => lead._source === 'db' ? lead : (getOverrideMerged ? getOverrideMerged(lead) : lead),
+    [getOverrideMerged]
+  )
+  const update = useCallback((lead, fields) => {
     if (lead._source === 'db') { updateLead && updateLead(lead._id, fields) }
     else { updateOverride && updateOverride(lead, fields) }
-  }
+  }, [updateLead, updateOverride])
 
   const allLeads = useMemo(() => [...dbLeads, ...leads], [leads, dbLeads])
 
@@ -891,12 +1441,20 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
     })
   }
   const handleBulkDelete = async () => {
+    if (bulkDeleting) return // guard against a double-click firing two overlapping delete batches
     const ids = [...selectedIds]
     if (!ids.length) return
     if (!window.confirm(`Delete ${ids.length} lead${ids.length === 1 ? '' : 's'}? This cannot be undone.`)) return
-    for (const id of ids) { await deleteLead(id) }
-    if (openLead?._id && ids.includes(openLead._id)) setOpenLead(null)
-    setSelectedIds(new Set())
+    setBulkDeleting(true)
+    try {
+      const results = await Promise.allSettled(ids.map(id => deleteLead(id)))
+      const failed = results.filter(r => r.status === 'rejected' || r.value).length
+      if (failed) window.alert(`${ids.length - failed} of ${ids.length} leads deleted. ${failed} failed — please retry those.`)
+      if (openLead?._id && ids.includes(openLead._id)) setOpenLead(null)
+      setSelectedIds(new Set())
+    } finally {
+      setBulkDeleting(false)
+    }
   }
 
   const handleExport = () => {
@@ -955,17 +1513,24 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
           </div>
           <div className="flex items-center gap-2 ml-auto">
             <button onClick={() => setShowAddLead(true)}
-              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg"
+              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap flex-shrink-0"
               style={{ background: 'linear-gradient(135deg,rgba(14,165,233,0.2),rgba(16,185,129,0.12))', border: '1px solid rgba(14,165,233,0.35)', color: '#38bdf8' }}>
               + Add Lead
             </button>
             <button onClick={() => setShowImport(true)}
-              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg"
+              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap flex-shrink-0"
               style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', color: '#10b981' }}>
               ⬆ Import CSV
             </button>
-            <span className="text-xs text-slate-400"><span className="text-sky-400 font-semibold">{filtered.length}</span> / {allLeads.length}</span>
-            <button onClick={handleExport} className="text-xs font-semibold px-3 py-1.5 rounded-lg"
+            {leadBatches.length > 0 && (
+              <button onClick={() => setShowHistory(true)}
+                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap flex-shrink-0"
+                style={{ background: 'rgba(168,85,247,0.1)', border: '1px solid rgba(168,85,247,0.25)', color: '#c084fc' }}>
+                🕘 Import History ({leadBatches.length})
+              </button>
+            )}
+            <span className="text-xs text-slate-400 whitespace-nowrap"><span className="text-sky-400 font-semibold">{filtered.length}</span> / {allLeads.length}</span>
+            <button onClick={handleExport} className="text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap flex-shrink-0"
               style={{ background:'rgba(14,165,233,0.12)', border:'1px solid rgba(14,165,233,0.25)', color:'#38bdf8' }}>
               ↓ CSV
             </button>
@@ -998,8 +1563,8 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
                   <span className="text-xs font-bold text-amber-400 flex-shrink-0">
                     📅 Follow-up due today ({dueTodayLeads.length}):
                   </span>
-                  {dueTodayLeads.slice(0, 6).map((l, i) => (
-                    <button key={i} onClick={() => setOpenLead(l)}
+                  {dueTodayLeads.slice(0, 6).map((l) => (
+                    <button key={l._id || l.company} onClick={() => setOpenLead(l)}
                       className="text-xs font-semibold px-2 py-0.5 rounded-md transition-all hover:opacity-80"
                       style={{ background: 'rgba(245,158,11,0.15)', border: '1px solid rgba(245,158,11,0.3)', color: '#fde68a' }}>
                       {getMerged(l).company}
@@ -1015,8 +1580,8 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
                   <span className="text-xs font-bold text-red-400 flex-shrink-0">
                     ⚠ Overdue ({overdueLeads.length}):
                   </span>
-                  {overdueLeads.slice(0, 6).map((l, i) => (
-                    <button key={i} onClick={() => setOpenLead(l)}
+                  {overdueLeads.slice(0, 6).map((l) => (
+                    <button key={l._id || l.company} onClick={() => setOpenLead(l)}
                       className="text-xs font-semibold px-2 py-0.5 rounded-md transition-all hover:opacity-80"
                       style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.28)', color: '#fca5a5' }}>
                       {getMerged(l).company}
@@ -1041,10 +1606,13 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
           <span className="text-sm font-semibold text-red-300">
             {selectedIds.size} lead{selectedIds.size === 1 ? '' : 's'} selected
           </span>
-          <button onClick={handleBulkDelete}
+          <button onClick={handleBulkDelete} disabled={bulkDeleting}
             className="text-xs font-bold px-3 py-1.5 rounded-lg"
-            style={{ background: 'rgba(239,68,68,0.2)', border: '1px solid rgba(239,68,68,0.4)', color: '#fca5a5' }}>
-            🗑 Delete Selected
+            style={{
+              background: 'rgba(239,68,68,0.2)', border: '1px solid rgba(239,68,68,0.4)', color: '#fca5a5',
+              opacity: bulkDeleting ? 0.6 : 1, cursor: bulkDeleting ? 'not-allowed' : 'pointer',
+            }}>
+            {bulkDeleting ? '⏳ Deleting…' : '🗑 Delete Selected'}
           </button>
           <button onClick={() => setSelectedIds(new Set())}
             className="text-xs font-semibold px-3 py-1.5 rounded-lg"
@@ -1101,7 +1669,7 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
                     const overdue = isOverdue(d.followUpDate)
                     const soon    = isDueSoon(d.followUpDate)
                     return (
-                      <tr key={i} onClick={() => setOpenLead(l)}
+                      <tr key={l._id || `${l.company}-${l.dateAdded}`} onClick={() => setOpenLead(l)}
                         className="transition-colors cursor-pointer"
                         style={{ borderBottom:'1px solid rgba(255,255,255,0.04)', background: overdue?'rgba(239,68,68,0.04)':i%2===0?'transparent':'rgba(255,255,255,0.02)' }}
                         onMouseEnter={e => e.currentTarget.style.background='rgba(14,165,233,0.05)'}
@@ -1161,8 +1729,33 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
       {/* CSV Import modal */}
       {showImport && (
         <LeadImportModal
-          onImport={(rows, _replace) => { bulkAddLeads && bulkAddLeads(rows); setShowImport(false) }}
+          onImport={async (rows, replace, filename) => {
+            if (!bulkAddLeads) return
+            // "Replace" only removes leads from previously tracked CSV imports — never touches
+            // manually-added or Google Sheet leads.
+            if (replace && leadBatches.length) {
+              for (const b of leadBatches) await undoImportBatch(b)
+            }
+            await bulkAddLeads(rows, filename)
+            setShowImport(false)
+          }}
           onClose={() => setShowImport(false)}
+        />
+      )}
+
+      {/* Import History modal */}
+      {showHistory && (
+        <ImportHistoryModal
+          batches={leadBatches}
+          undoneIds={undoneBatchIds}
+          undoingId={undoingId}
+          onUndo={async (batch) => {
+            if (!window.confirm(`Undo this import? This will permanently delete the ${batch.item_count} lead${batch.item_count > 1 ? 's' : ''} it added.`)) return
+            setUndoingId(batch.id)
+            await undoImportBatch(batch)
+            setUndoingId(null)
+          }}
+          onClose={() => setShowHistory(false)}
         />
       )}
 

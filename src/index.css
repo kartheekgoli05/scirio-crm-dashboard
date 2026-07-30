@@ -153,4 +153,18 @@
 
   /* ── Activity row transition ── */
   .activity-row { transition: background 0.18s ease, border-color 0.18s ease; }
+
+  /* ── Lead status edit mode row ── */
+  .edit-row { transition: background 0.22s ease; }
+
+  /* ── Smooth input / select focus ── */
+  input, select, textarea {
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }
+  input:focus, select:focus, textarea:focus {
+    box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.18);
+  }
+
+  /* ── Button press feel ── */
+  button:active:not(:disabled) { transform: scale(0.97); }
 }

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useCrmContext } from '../context/CrmContext'
+import * as XLSX from 'xlsx'
 
 const CONTACT_FIELDS = [
   { key: 'firstName', label: 'First Name',   required: true,  placeholder: 'Anita',                    group: 'core'     },
@@ -74,21 +75,49 @@ const today  = () => { const d = new Date(); return `${d.getDate()} ${MONTHS[d.g
 const fmtDate = (d) => { try { const dt = new Date(d); return `${dt.getDate()} ${MONTHS[dt.getMonth()]} ${dt.getFullYear()}` } catch { return String(d) } }
 
 function parseCSV(text) {
-  const splitLine = (line) => {
-    const vals = []; let cur = '', inQ = false
-    for (const c of line) {
-      if (c === '"') inQ = !inQ
-      else if (c === ',' && !inQ) { vals.push(cur.replace(/^"|"$/g, '').trim()); cur = '' }
-      else cur += c
+  // Strip BOM (U+FEFF) that Excel adds to UTF-8 CSV exports
+  text = text.replace(/^﻿/, '')
+
+  // RFC 4180-compliant parser: handles quoted fields, escaped "" quotes, CRLF
+  function splitLine(line) {
+    const vals = []; let cur = '', inQ = false, i = 0
+    while (i < line.length) {
+      const c = line[i]
+      if (inQ) {
+        if (c === '"' && line[i + 1] === '"') { cur += '"'; i += 2; continue } // escaped ""
+        if (c === '"') { inQ = false; i++; continue }                           // closing quote
+        if (c === '\r') { i++; continue }                                       // skip stray CR
+        cur += c
+      } else {
+        if (c === '"') { inQ = true; i++; continue }
+        if (c === ',') { vals.push(cur.trim()); cur = ''; i++; continue }
+        if (c === '\r') { i++; continue }
+        cur += c
+      }
+      i++
     }
-    vals.push(cur.replace(/^"|"$/g, '').trim())
+    vals.push(cur.trim())
     return vals
   }
-  const lines = text.trim().split(/\r?\n/).filter(Boolean)
+
+  const lines = text.split(/\r?\n/).filter(l => l.trim())
   if (lines.length < 2) return { headers: [], rows: [] }
-  const headers = splitLine(lines[0])
+  // Normalize header names: trim whitespace so row keys always match mapping keys
+  const headers = splitLine(lines[0]).map(h => h.trim())
   const rows = lines.slice(1)
-    .map(l => { const v = splitLine(l); const o = {}; headers.forEach((h, i) => { o[h] = v[i] || '' }); return o })
+    .map(l => { const v = splitLine(l); const o = {}; headers.forEach((h, i) => { o[h] = (v[i] || '').trim() }); return o })
+    .filter(r => Object.values(r).some(Boolean))
+  return { headers, rows }
+}
+
+function parseExcel(arrayBuffer) {
+  const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' })
+  const ws = wb.Sheets[wb.SheetNames[0]]
+  const data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })
+  if (data.length < 2) return { headers: [], rows: [] }
+  const headers = data[0].map(h => String(h).trim()).filter(Boolean)
+  const rows = data.slice(1)
+    .map(r => { const o = {}; headers.forEach((h, i) => { o[h] = String(r[i] ?? '').trim() }); return o })
     .filter(r => Object.values(r).some(Boolean))
   return { headers, rows }
 }
@@ -415,25 +444,35 @@ function ImportModal({ onImport, onClose }) {
   const [dragging,  setDragging]  = useState(false)
   const [importing, setImporting] = useState(false)
   const [importErr, setImportErr] = useState(null)
+  const [fileName,  setFileName]  = useState('')
   const fileRef = useRef()
 
   const handleFile = (file) => {
     if (!file) return
+    const isExcel = /\.(xlsx|xls)$/i.test(file.name)
     const reader = new FileReader()
     reader.onload = (e) => {
-      const result = parseCSV(e.target.result)
-      if (!result.headers.length) { alert('Could not parse the file. Make sure it is a valid CSV.'); return }
-      // Auto-map columns
+      const result = isExcel ? parseExcel(e.target.result) : parseCSV(e.target.result)
+      if (!result.headers.length) {
+        alert('Could not read the file. Make sure it has a header row and is a valid CSV or Excel file.')
+        return
+      }
+      // Auto-map columns — headers are already trimmed by parseCSV/parseExcel
       const auto = {}
       result.headers.forEach(h => {
-        const field = AUTO_MAP[h.toLowerCase().trim()]
-        if (field) auto[field] = h
+        const field = AUTO_MAP[h.toLowerCase()]
+        if (field && !auto[field]) auto[field] = h
       })
       setParsed(result)
       setMapping(auto)
+      setFileName(file.name)
       setStep(2)
     }
-    reader.readAsText(file)
+    if (isExcel) {
+      reader.readAsArrayBuffer(file)
+    } else {
+      reader.readAsText(file)
+    }
   }
 
   const buildContacts = () => {
@@ -511,10 +550,10 @@ function ImportModal({ onImport, onClose }) {
                 }}>
                 <span className="text-4xl">📂</span>
                 <div className="text-center">
-                  <p className="text-white font-semibold">Drop your CSV file here</p>
-                  <p className="text-xs text-slate-500 mt-1">or click to browse · CSV files exported from Excel, Google Sheets, or any CRM</p>
+                  <p className="text-white font-semibold">Drop your Excel or CSV file here</p>
+                  <p className="text-xs text-slate-500 mt-1">or click to browse · Supports .xlsx, .xls, .csv — exported from Excel, Google Sheets, or any CRM</p>
                 </div>
-                <input ref={fileRef} type="file" accept=".csv,.txt" className="hidden"
+                <input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" className="hidden"
                   onChange={e => handleFile(e.target.files[0])} />
               </div>
 
@@ -693,7 +732,7 @@ function ImportModal({ onImport, onClose }) {
                 onClick={async () => {
                   setImporting(true)
                   setImportErr(null)
-                  const err = await onImport(buildContacts(), replace)
+                  const err = await onImport(buildContacts(), replace, fileName)
                   setImporting(false)
                   if (err) {
                     setImportErr(err.message || 'Import failed — check Supabase permissions or table schema.')
@@ -721,9 +760,81 @@ function ImportModal({ onImport, onClose }) {
   )
 }
 
+// ── Import History Modal ──────────────────────────────────────────────────────
+function timeAgo(iso) {
+  const diff = Date.now() - new Date(iso).getTime()
+  const mins = Math.floor(diff / 60000)
+  if (mins < 1)   return 'just now'
+  if (mins < 60)  return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24)   return `${hrs}h ago`
+  return `${Math.floor(hrs / 24)}d ago`
+}
+
+function ImportHistoryModal({ batches, undoneIds, undoingId, onUndo, onClose }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)' }}
+      onClick={onClose}>
+      <div onClick={e => e.stopPropagation()}
+        className="w-full max-w-lg max-h-[80vh] flex flex-col rounded-2xl overflow-hidden"
+        style={{ background: 'rgba(6,11,20,0.99)', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 24px 64px rgba(0,0,0,0.8)' }}>
+
+        <div className="px-6 py-4 flex items-center justify-between flex-shrink-0"
+          style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+          <div>
+            <h3 className="text-base font-bold text-white">Import History</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Permanent log · undo an entire import in one click</p>
+          </div>
+          <button onClick={onClose} className="text-slate-500 hover:text-white text-xl leading-none">✕</button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-2">
+          {batches.length === 0 ? (
+            <p className="text-xs text-slate-600 text-center py-6">No imports recorded yet</p>
+          ) : batches.map(b => {
+            const isUndone = undoneIds?.has(b.id)
+            return (
+              <div key={b.id} className="flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+                style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)', opacity: isUndone ? 0.55 : 1 }}>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white truncate">{b.filename || 'Unnamed import'}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">{b.item_count} contact{b.item_count !== 1 ? 's' : ''} · {timeAgo(b.created_at)}</p>
+                </div>
+                {isUndone ? (
+                  <span className="flex-shrink-0 text-xs font-bold px-3 py-1.5 rounded-xl"
+                    style={{ background: 'rgba(100,116,139,0.15)', border: '1px solid rgba(100,116,139,0.3)', color: '#94a3b8' }}>
+                    ✓ Undone
+                  </span>
+                ) : (
+                  <button
+                    disabled={undoingId === b.id}
+                    onClick={() => onUndo(b)}
+                    className="flex-shrink-0 text-xs font-bold px-3 py-1.5 rounded-xl transition-all"
+                    style={{
+                      background: undoingId === b.id ? 'rgba(255,255,255,0.05)' : 'rgba(239,68,68,0.15)',
+                      border: `1px solid ${undoingId === b.id ? 'rgba(255,255,255,0.08)' : 'rgba(239,68,68,0.35)'}`,
+                      color: undoingId === b.id ? '#475569' : '#f87171',
+                      cursor: undoingId === b.id ? 'not-allowed' : 'pointer',
+                    }}>
+                    {undoingId === b.id ? 'Undoing…' : '↩ Undo Import'}
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── Main Contacts component ───────────────────────────────────────────────────
 export default function Contacts() {
-  const { contacts, addContact: add, updateContact: update, removeContact: remove, removeManyContacts: removeMany, importManyContacts: importMany } = useCrmContext()
+  const {
+    contacts, addContact: add, updateContact: update, removeContact: remove, removeManyContacts: removeMany, importManyContacts: importMany,
+    importBatches, undoneBatchIds, undoImportBatch,
+  } = useCrmContext()
   const [search,      setSearch]      = useState('')
   const [filterInd,   setFilterInd]   = useState('All')
   const [filterCntry, setFilterCntry] = useState('All')
@@ -731,8 +842,15 @@ export default function Contacts() {
   const [sortDir,     setSortDir]     = useState('desc')
   const [drawer,      setDrawer]      = useState(null)  // { contact, mode }
   const [showImport,  setShowImport]  = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [undoingId,   setUndoingId]   = useState(null)
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [bulkDeleting, setBulkDeleting] = useState(false)
+
+  const contactBatches = useMemo(
+    () => (importBatches || []).filter(b => b.type === 'contacts'),
+    [importBatches]
+  )
 
   const industries = useMemo(() => ['All', ...new Set(contacts.map(c => c.industry).filter(Boolean))], [contacts])
   const countries  = useMemo(() => ['All', ...new Set(contacts.map(c => c.country).filter(Boolean))], [contacts])
@@ -821,6 +939,13 @@ export default function Contacts() {
             style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.25)', color: '#10b981' }}>
             ⬆ Import CSV
           </button>
+          {contactBatches.length > 0 && (
+            <button onClick={() => setShowHistory(true)}
+              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl transition-all"
+              style={{ background: 'rgba(168,85,247,0.1)', border: '1px solid rgba(168,85,247,0.25)', color: '#c084fc' }}>
+              🕘 Import History ({contactBatches.length})
+            </button>
+          )}
           <button onClick={openAdd}
             className="flex items-center gap-1.5 text-sm font-bold px-4 py-2 rounded-xl transition-all"
             style={{ background: 'linear-gradient(135deg,rgba(14,165,233,0.25),rgba(16,185,129,0.15))', border: '1px solid rgba(14,165,233,0.4)', color: '#38bdf8' }}>
@@ -1104,6 +1229,20 @@ export default function Contacts() {
         <ImportModal
           onImport={importMany}
           onClose={() => setShowImport(false)}
+        />
+      )}
+      {showHistory && (
+        <ImportHistoryModal
+          batches={contactBatches}
+          undoneIds={undoneBatchIds}
+          undoingId={undoingId}
+          onUndo={async (batch) => {
+            if (!window.confirm(`Undo this import? This will permanently delete the ${batch.item_count} contact${batch.item_count > 1 ? 's' : ''} it added (and any auto-created leads).`)) return
+            setUndoingId(batch.id)
+            await undoImportBatch(batch)
+            setUndoingId(null)
+          }}
+          onClose={() => setShowHistory(false)}
         />
       )}
     </div>

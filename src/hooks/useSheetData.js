@@ -75,10 +75,30 @@ const parseKpiHistory = (rows) => {
 
 const fetchSheet = async (sheetId, sheetName) => {
   const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`
-  const res  = await fetch(url)
+  // Google's endpoint has no SLA here — an unbounded fetch can hang indefinitely, and since
+  // `loading` gates the entire dashboard (not just sheet-driven widgets), a hang here freezes
+  // every tab for the whole session, not just the sheet integration.
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 15000)
+  let res
+  try {
+    res = await fetch(url, { signal: controller.signal })
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error(`Timed out loading sheet "${sheetName}" (15s)`)
+    throw e
+  } finally {
+    clearTimeout(timeout)
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const text = await res.text()
-  const json = JSON.parse(text.substring(47).slice(0, -2))
+  // Google wraps the JSON in a `google.visualization.Query.setResponse(...)` JSONP callback —
+  // strip it by finding the outer parens rather than a hardcoded offset, which breaks silently
+  // if Google ever changes the wrapper's exact prefix length.
+  const start = text.indexOf('(')
+  const end   = text.lastIndexOf(')')
+  if (start === -1 || end === -1) throw new Error(`Unexpected response format for sheet "${sheetName}"`)
+  const json = JSON.parse(text.slice(start + 1, end))
+  if (!json?.table?.rows) throw new Error(`Sheet "${sheetName}" returned no table data — check the sheet name and sharing settings`)
   return json.table.rows.map(row => row.c.map(cell => (cell ? cell.v : null)))
 }
 

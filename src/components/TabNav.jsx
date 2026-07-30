@@ -10,6 +10,8 @@ const TABS = [
   { label: 'Freelancers',         icon: '👥' },  // 6
   { label: 'Tools ROI',           icon: '🔧' },  // 7
   { label: 'Reports',             icon: '📆' },  // 8
+  { label: 'Meeting Records',     icon: '🎙️' },  // 9
+  { label: 'Lead Status',         icon: '📅' },  // 10
 ]
 
 export default function TabNav({ active, onChange }) {

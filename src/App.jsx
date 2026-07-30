@@ -1,24 +1,33 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useMemo, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
 import TabNav from './components/TabNav'
 import KpiCard from './components/KpiCard'
-import KpiTable from './components/KpiTable'
-import LeadTable from './components/LeadTable'
 import SalesFunnel from './components/FunnelChart'
 import { ActualVsTargetChart, LeadSourceDonut, IndustryBarChart, LeadTrendChart, DealStatusChart, OutreachRateChart } from './components/Charts'
-import FreelancerTable from './components/FreelancerTable'
-import ToolsROI from './components/ToolsROI'
-import Reports from './components/Reports'
-import TeamPerformance from './components/TeamPerformance'
-import DealAnalytics from './components/DealAnalytics'
-import Contacts from './components/Contacts'
+import DataBackupRestore from './components/DataBackupRestore'
 import EditTargets from './components/EditTargets'
 import WeeklyPulse from './components/WeeklyPulse'
+import PerformanceComparison from './components/PerformanceComparison'
+import PipelineIntelligence from './components/PipelineIntelligence'
 import SettingsPanel from './components/SettingsPanel'
 import SkeletonLoader from './components/SkeletonLoader'
 import { useSheetData, buildKpiTrends } from './hooks/useSheetData'
 import { SEVERITY_STYLES, formatKpiValue, formatKpiGap, isThisWeek, KPI_DEFINITIONS } from './lib/kpiDefinitions'
 import { useCrmContext } from './context/CrmContext'
 import { DEFAULT_KPI_LIST } from './lib/kpiDefaults'
+
+// Each tab's component ships in its own chunk, fetched only when that tab is first opened —
+// previously all 10 tabs were bundled into one ~1.5MB file every visitor had to download and
+// parse up front, regardless of which tab (if any) they actually used.
+const Contacts         = lazy(() => import('./components/Contacts'))
+const LeadTable        = lazy(() => import('./components/LeadTable'))
+const DealAnalytics    = lazy(() => import('./components/DealAnalytics'))
+const TeamPerformance  = lazy(() => import('./components/TeamPerformance'))
+const KpiTable         = lazy(() => import('./components/KpiTable'))
+const FreelancerTable  = lazy(() => import('./components/FreelancerTable'))
+const ToolsROI         = lazy(() => import('./components/ToolsROI'))
+const Reports          = lazy(() => import('./components/Reports'))
+const MeetingNotes     = lazy(() => import('./components/MeetingNotes'))
+const LeadStatusUpdate = lazy(() => import('./components/LeadStatusUpdate'))
 
 // ── Date helpers ─────────────────────────────────────────────────────────────
 const _M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
@@ -102,10 +111,12 @@ export const KPI_FORMULAS = {
     formula: 'COUNT leads where Proposal Sent = ✓',
   },
   'Revenue': {
+    // Excludes by Deal Status AND by Stage — a lead moved to a dead/lost stage still counts
+    // otherwise, since Deal Status defaults to 'Active' and isn't always updated in step with Stage.
     compute: (leads) => leads
-      .filter(l => !['Lost', 'Closed Lost', 'Dead Lead'].includes(l.dealStatus))
+      .filter(l => l.dealStatus !== 'Lost' && !['Closed Lost', 'Dead Lead'].includes(l.stage))
       .reduce((s, l) => s + (l.pipelineValue || 0), 0),
-    formula: 'SUM Pipeline Value where Deal Status ≠ Lost',
+    formula: 'SUM Pipeline Value where Deal Status ≠ Lost and Stage ≠ Closed Lost / Dead Lead',
   },
   'Closed Deal': {
     compute: (leads) => leads.filter(l => l.dealStatus === 'Won' || l.stage === 'Closed Won').length,
@@ -229,6 +240,22 @@ function InfoBanner({ onClose }) {
   )
 }
 
+/* ── Data-load error banner — makes "failed to load" visibly different from "genuinely empty" ── */
+function DataErrorBanner({ errors }) {
+  if (!errors.length) return null
+  return (
+    <div style={{ background: 'rgba(239,68,68,0.1)', borderBottom: '1px solid rgba(239,68,68,0.25)' }} className="text-sm">
+      <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 py-2.5 flex items-start gap-3">
+        <span className="text-red-400 flex-shrink-0 mt-0.5 text-base">⚠</span>
+        <div className="flex-1 min-w-0 text-red-200">
+          <strong>Couldn't load: {errors.map(e => e.label).join(', ')}.</strong>{' '}
+          <span className="text-red-300/80">Showing the last data that loaded successfully — try refreshing.</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ── Reusable glass section card ── */
 function SectionCard({ title, icon, children, className = '' }) {
   return (
@@ -260,7 +287,8 @@ function SectionCard({ title, icon, children, className = '' }) {
 }
 
 /* ── KPI Alert Bell ── */
-const isOverdueDate = (d) => d && new Date(d) < new Date(new Date().toDateString())
+const isOverdueDate  = (d) => d && new Date(d) < new Date(new Date().toDateString())
+const isDueTodayDate = (d) => d && new Date(d).toDateString() === new Date().toDateString()
 
 function AlertBell({ kpis, leads }) {
   const [open, setOpen] = useState(false)
@@ -275,8 +303,9 @@ function AlertBell({ kpis, leads }) {
   const behind   = kpis.filter(k => k.actual < k.target)
   const critical = behind.filter(k => (k.actual / k.target) < 0.5)
   const overdue  = (leads || []).filter(l => isOverdueDate(l.followUpDate))
+  const dueToday = (leads || []).filter(l => isDueTodayDate(l.followUpDate))
 
-  const totalAlerts = behind.length + overdue.length
+  const totalAlerts = behind.length + overdue.length + dueToday.length
 
   if (totalAlerts === 0) return (
     <div className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full"
@@ -314,10 +343,29 @@ function AlertBell({ kpis, leads }) {
           <div className="px-4 py-3 text-xs font-bold uppercase tracking-widest"
             style={{ borderBottom: '1px solid rgba(255,255,255,0.07)', color: '#64748b' }}>
             {totalAlerts} alerts &nbsp;·&nbsp;
+            {dueToday.length > 0 && <span className="text-amber-400">{dueToday.length} due today &nbsp;·&nbsp;</span>}
             {behind.length} KPIs behind &nbsp;·&nbsp;
-            <span className="text-red-400">{overdue.length} overdue follow-ups</span>
+            <span className="text-red-400">{overdue.length} overdue</span>
           </div>
           <div className="max-h-72 overflow-y-auto scrollbar-thin">
+            {dueToday.length > 0 && (
+              <>
+                <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-widest"
+                  style={{ background: 'rgba(245,158,11,0.08)', borderBottom: '1px solid rgba(255,255,255,0.04)', color: '#fbbf24' }}>
+                  🔔 Follow-ups Due Today
+                </div>
+                {dueToday.map((l, i) => (
+                  <div key={i} className="flex items-start justify-between px-4 py-3 hover:bg-white/5 transition-colors"
+                    style={{ borderBottom: '1px solid rgba(255,255,255,0.04)', background: 'rgba(245,158,11,0.03)' }}>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-amber-300 truncate">Follow up for {l.company}</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">{l.contact}</p>
+                    </div>
+                    <span className="text-[10px] font-bold text-amber-400 flex-shrink-0 ml-2 mt-0.5">Today</span>
+                  </div>
+                ))}
+              </>
+            )}
             {overdue.length > 0 && (
               <>
                 <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-widest text-red-400/70"
@@ -464,10 +512,10 @@ function ExecutiveDashboard({ kpis, leads, kpiHistory, resolvedKpis }) {
       <div>
         <SectionLabel>Pipeline Analysis</SectionLabel>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <SectionCard title="Sales Funnel" icon="🔻">
+          <ErrorBoundary><SectionCard title="Sales Funnel" icon="🔻">
             <SalesFunnel kpis={kpis} />
-          </SectionCard>
-          <SectionCard title="Actual vs Target" icon="📊">
+          </SectionCard></ErrorBoundary>
+          <ErrorBoundary><SectionCard title="Actual vs Target" icon="📊">
             <ActualVsTargetChart kpis={kpis} />
             <div className="flex gap-5 mt-2 justify-center">
               <div className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -477,7 +525,7 @@ function ExecutiveDashboard({ kpis, leads, kpiHistory, resolvedKpis }) {
                 <span className="w-3 h-2 rounded-sm inline-block" style={{ background: '#0ea5e9' }} /> Actual
               </div>
             </div>
-          </SectionCard>
+          </SectionCard></ErrorBoundary>
         </div>
       </div>
 
@@ -485,19 +533,19 @@ function ExecutiveDashboard({ kpis, leads, kpiHistory, resolvedKpis }) {
       <div>
         <SectionLabel>Lead Intelligence</SectionLabel>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <SectionCard title="Lead Source Breakdown" icon="🍩">
+          <ErrorBoundary><SectionCard title="Lead Source Breakdown" icon="🍩">
             <LeadSourceDonut leads={leads} />
-          </SectionCard>
-          <SectionCard title="Industry Segmentation" icon="🏭">
+          </SectionCard></ErrorBoundary>
+          <ErrorBoundary><SectionCard title="Industry Segmentation" icon="🏭">
             <IndustryBarChart leads={leads} />
-          </SectionCard>
+          </SectionCard></ErrorBoundary>
         </div>
       </div>
 
       {/* Lead acquisition trend */}
       <div>
         <SectionLabel>Lead Acquisition Over Time</SectionLabel>
-        <SectionCard title="Weekly Leads Added + Cumulative Pipeline" icon="📈">
+        <ErrorBoundary><SectionCard title="Weekly Leads Added + Cumulative Pipeline" icon="📈">
           <LeadTrendChart leads={leads} />
           <div className="flex gap-5 mt-3 justify-center">
             <div className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -509,20 +557,32 @@ function ExecutiveDashboard({ kpis, leads, kpiHistory, resolvedKpis }) {
               Cumulative total
             </div>
           </div>
-        </SectionCard>
+        </SectionCard></ErrorBoundary>
       </div>
 
       {/* Outreach + Deal tracking */}
       <div>
         <SectionLabel>Outreach &amp; Deal Tracking</SectionLabel>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <SectionCard title="Outreach Conversion Rates" icon="📬">
+          <ErrorBoundary><SectionCard title="Outreach Conversion Rates" icon="📬">
             <OutreachRateChart leads={leads} />
-          </SectionCard>
-          <SectionCard title="Deal Status Distribution" icon="🎯">
+          </SectionCard></ErrorBoundary>
+          <ErrorBoundary><SectionCard title="Deal Status Distribution" icon="🎯">
             <DealStatusChart leads={leads} />
-          </SectionCard>
+          </SectionCard></ErrorBoundary>
         </div>
+      </div>
+
+      {/* Performance comparison */}
+      <div>
+        <SectionLabel>Performance Comparison</SectionLabel>
+        <ErrorBoundary><PerformanceComparison leads={leads} /></ErrorBoundary>
+      </div>
+
+      {/* Pipeline & deal intelligence */}
+      <div>
+        <SectionLabel>Pipeline &amp; Deal Intelligence</SectionLabel>
+        <ErrorBoundary><PipelineIntelligence leads={leads} /></ErrorBoundary>
       </div>
     </div>
   )
@@ -544,6 +604,17 @@ function TableSection({ title, hint, children }) {
 class ErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { error: null } }
   static getDerivedStateFromError(e) { return { error: e.message } }
+  componentDidCatch(error) {
+    // A browser tab left open since before a new deploy can try to lazy-load a tab's JS chunk
+    // by its old, now-replaced hashed filename (Vite renames chunks on every build). That's not
+    // a real error — the fix is just a fresh copy of the current build, so reload once instead
+    // of showing a scary crash screen. Guarded so a genuinely broken chunk doesn't reload forever.
+    const isStaleChunk = /fetch dynamically imported module|error loading dynamically imported module/i.test(error?.message || '')
+    if (isStaleChunk && !sessionStorage.getItem('scirio_stale_chunk_reload')) {
+      sessionStorage.setItem('scirio_stale_chunk_reload', '1')
+      window.location.reload()
+    }
+  }
   render() {
     if (this.state.error) return (
       <div className="glass rounded-2xl p-8 text-center space-y-3">
@@ -572,7 +643,7 @@ export default function App() {
     refresh,
   } = useSheetData()
 
-  const { dbLeads, addLead, updateLead, deleteLead, bulkAddLeads, refetchLeads, getOverrideMerged, updateOverride, kpiRows, setKpiRows, kpiSnapshots } = useCrmContext()
+  const { dbLeads, addLead, updateLead, deleteLead, bulkAddLeads, refetchLeads, getOverrideMerged, updateOverride, kpiRows, setKpiRows, kpiSnapshots, statusUpdates, upsertStatusUpdate, dataErrors } = useCrmContext()
   const handleTabChange = useCallback((tab) => {
     setActiveTab(tab)
     if (tab === 2) refetchLeads()
@@ -686,6 +757,9 @@ export default function App() {
               <span className={loading ? 'animate-spin' : ''} style={{ display: 'inline-block' }}>↻</span>
             </button>
 
+            {/* Data Backup & Restore */}
+            <DataBackupRestore />
+
             {/* Settings */}
             <button
               onClick={() => setShowSettings(true)}
@@ -699,6 +773,9 @@ export default function App() {
         </div>
       </header>
 
+      {/* Data-load error banner */}
+      <DataErrorBanner errors={dataErrors} />
+
       {/* Info Banner */}
       {showBanner && <InfoBanner onClose={() => setShowBanner(false)} />}
 
@@ -711,6 +788,7 @@ export default function App() {
           <SkeletonLoader />
         ) : (
           <ErrorBoundary key={activeTab}>
+          <Suspense fallback={<SkeletonLoader />}>
             {activeTab === 0 && <ExecutiveDashboard kpis={resolvedKpis} leads={mergedLeads} kpiHistory={mergedKpiHistory} resolvedKpis={resolvedKpis} />}
             {activeTab === 1 && <Contacts />}
             {activeTab === 2 && (
@@ -747,12 +825,22 @@ export default function App() {
                     </button>
                   </div>
                 </div>
-                <KpiTable resolvedKpis={resolvedKpis} rows={kpiRows} setRows={setKpiRows} />
+                <KpiTable resolvedKpis={resolvedKpis} rows={kpiRows} setRows={setKpiRows} kpiHistory={mergedKpiHistory} />
               </div>
             )}
             {activeTab === 6 && <FreelancerTable freelancers={freelancers} />}
             {activeTab === 7 && <ToolsROI tools={tools} leads={mergedLeads} />}
             {activeTab === 8 && <Reports kpis={resolvedKpis} leads={mergedLeads} kpiHistory={kpiHistory} />}
+            {activeTab === 9 && <MeetingNotes leads={mergedLeads} />}
+            {activeTab === 10 && (
+              <LeadStatusUpdate
+                leads={mergedLeads}
+                updateOverride={updateOverride}
+                statusUpdates={statusUpdates}
+                upsertStatusUpdate={upsertStatusUpdate}
+              />
+            )}
+          </Suspense>
           </ErrorBoundary>
         )}
       </main>
@@ -761,6 +849,9 @@ export default function App() {
       {showTargets && (
         <EditTargets
           resolvedKpis={resolvedKpis}
+          leads={mergedLeads}
+          kpiRows={kpiRows}
+          setKpiRows={setKpiRows}
           onClose={() => setShowTargets(false)}
           onSaved={() => setShowTargets(false)}
         />

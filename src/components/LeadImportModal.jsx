@@ -4,6 +4,8 @@ import React, { useState, useRef } from 'react'
 export const LEAD_FIELDS = [
   { key: 'company',          label: 'Company Name',          required: true  },
   { key: 'contact',          label: 'Contact Name',          required: false },
+  { key: 'email',            label: 'Email',                 required: false },
+  { key: 'phone',            label: 'Phone',                 required: false },
   { key: 'industry',         label: 'Industry',              required: false },
   { key: 'source',           label: 'Source',                required: false },
   { key: 'size',             label: 'Company Size',          required: false },
@@ -27,6 +29,8 @@ export const LEAD_FIELDS = [
 const AUTO_MAP = {
   'company': 'company', 'company name': 'company', 'account': 'company', 'organization': 'company',
   'contact': 'contact', 'contact name': 'contact', 'name': 'contact', 'full name': 'contact',
+  'email': 'email', 'email id': 'email', 'e-mail': 'email', 'email address': 'email', 'primary email': 'email', 'work email': 'email',
+  'phone': 'phone', 'mobile': 'phone', 'phone number': 'phone', 'mobile number': 'phone', 'cell': 'phone', 'telephone': 'phone', 'whatsapp': 'phone',
   'industry': 'industry', 'sector': 'industry', 'vertical': 'industry',
   'source': 'source', 'lead source': 'source',
   'size': 'size', 'company size': 'size', 'employees': 'size',
@@ -50,6 +54,7 @@ const AUTO_MAP = {
 const VALID_STAGES = [
   'Cold Email Outreach to be sent',
   'Intro Email to be sent','Follow up needed','Ready to call','Meeting Scheduled',
+  'Post Call Brief','Follow up post call brief',
   'Proposal Prep','Proposal Sent / Discussion','Negotiation','Closed Won','Closed Lost',
   'On Hold','Dead Lead',
 ]
@@ -68,8 +73,22 @@ const parseNum   = v => {
 }
 const parseDate  = v => {
   if (!v) return null
+  const s = String(v).trim()
   try {
-    const d = new Date(v)
+    // Already ISO (yyyy-mm-dd) — unambiguous, trust it directly
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      const d = new Date(s)
+      return isNaN(d) ? null : s.slice(0, 10)
+    }
+    // dd/mm/yyyy or dd-mm-yyyy — Zoho / Indian exports are day-first, not JS's default month-first
+    const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+    if (dmy) {
+      const [, dd, mm, yyyy] = dmy
+      const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd))
+      return isNaN(d) ? null : d.toISOString().slice(0, 10)
+    }
+    // Fallback for text dates like "Jan 15, 2024"
+    const d = new Date(s)
     return isNaN(d) ? null : d.toISOString().slice(0, 10)
   } catch { return null }
 }
@@ -125,10 +144,11 @@ function buildLead(row, mapping) {
     company,
     contact:          get('contact'),
     email:            get('email'),
+    phone:            get('phone'),
     industry:         get('industry'),
     source:           get('source'),
     size:             get('size'),
-    status:           normalizeStage(get('status')),
+    stage:            normalizeStage(get('status')),
     pipelineValue:    parseNum(get('pipelineValue')),
     dealStatus:       normalizeDealStatus(get('dealStatus')),
     assignedTo:       get('assignedTo'),
@@ -153,6 +173,7 @@ export default function LeadImportModal({ onImport, onClose }) {
   const [mapping,  setMapping]  = useState({})
   const [replace,  setReplace]  = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [fileName, setFileName] = useState('')
   const fileRef = useRef()
 
   const handleFile = (file) => {
@@ -168,6 +189,7 @@ export default function LeadImportModal({ onImport, onClose }) {
       })
       setParsed(result)
       setMapping(auto)
+      setFileName(file.name)
       setStep(2)
     }
     reader.readAsText(file)
@@ -350,7 +372,7 @@ export default function LeadImportModal({ onImport, onClose }) {
                         <td className="px-3 py-2.5 text-slate-300">{l.contact || '—'}</td>
                         <td className="px-3 py-2.5 text-slate-400">{l.industry || '—'}</td>
                         <td className="px-3 py-2.5 text-slate-400">{l.source || '—'}</td>
-                        <td className="px-3 py-2.5 text-slate-400 text-[10px]">{l.status}</td>
+                        <td className="px-3 py-2.5 text-slate-400 text-[10px]">{l.stage}</td>
                         <td className="px-3 py-2.5 font-semibold" style={{ color: '#38bdf8' }}>
                           {l.pipelineValue ? `₹${(l.pipelineValue / 100000).toFixed(1)}L` : '—'}
                         </td>
@@ -369,7 +391,7 @@ export default function LeadImportModal({ onImport, onClose }) {
                   onChange={e => setReplace(e.target.checked)} className="w-4 h-4 accent-amber-400" />
                 <label htmlFor="replaceLeads" className="text-xs text-amber-200 cursor-pointer">
                   <strong>Replace all previously imported CSV leads</strong> — untick to append to existing CSV imports
-                  {' '}<span className="text-slate-500">(Google Sheet leads are never affected)</span>
+                  {' '}<span className="text-slate-500">(only removes leads from tracked CSV imports — manually-added and Google Sheet leads are never affected)</span>
                 </label>
               </div>
             </div>
@@ -412,7 +434,7 @@ export default function LeadImportModal({ onImport, onClose }) {
             </button>
           )}
           {step === 3 && (
-            <button onClick={() => { onImport(builtLeads(), replace); onClose() }}
+            <button onClick={() => { onImport(builtLeads(), replace, fileName); onClose() }}
               className="px-6 py-2.5 rounded-xl text-sm font-bold"
               style={{ background: 'linear-gradient(135deg,rgba(16,185,129,0.3),rgba(14,165,233,0.2))', border: '1px solid rgba(16,185,129,0.4)', color: '#10b981' }}>
               ✓ Import {total} Leads

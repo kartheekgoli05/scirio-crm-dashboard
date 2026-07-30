@@ -60,9 +60,9 @@ export default function KpiCard({ kpi }) {
 
         {/* Header */}
         <div className="flex items-start justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-start gap-1.5 min-w-0">
             <span className="text-base flex-shrink-0">{icon || '📊'}</span>
-            <p className="text-[10px] font-bold tracking-widest uppercase leading-snug truncate" style={{ color: '#94a3b8' }}>
+            <p className="text-[10px] font-bold tracking-widest uppercase leading-snug line-clamp-2" style={{ color: '#94a3b8' }}>
               {label}
             </p>
           </div>

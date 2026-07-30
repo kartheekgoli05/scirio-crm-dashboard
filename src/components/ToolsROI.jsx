@@ -20,14 +20,17 @@ const KPI_ROWS = [
 
 // Derived efficiency rates per tool
 function computeEfficiency(t) {
+  const totalReplies = (t.emailReplied || 0) + (t.inviteReplied || 0)
   return {
-    emailReplyRate:   pct(t.emailReplied,   t.emailsSent),       // email reply rate
-    inviteReplyRate:  pct(t.inviteReplied,  t.inviteSent),       // LinkedIn reply rate
-    meetingRate:      pct(t.meetingsBooked, t.leadsGenerated),   // lead → meeting
-    proposalRate:     pct(t.proposalSent,   t.meetingsBooked),   // meeting → proposal
-    overallFunnel:    pct(t.proposalSent,   t.leadsGenerated),   // lead → proposal (full funnel)
+    emailReplyRate:   pct(t.emailReplied,   t.emailsSent),
+    inviteReplyRate:  pct(t.inviteReplied,  t.inviteSent),
+    meetingRate:      pct(t.meetingsBooked, t.leadsGenerated),
+    proposalRate:     pct(t.proposalSent,   t.meetingsBooked),
+    overallFunnel:    pct(t.proposalSent,   t.leadsGenerated),
     roi:              t.monthlyCost > 0 ? Math.round(t.revenueGenerated / t.monthlyCost) : null,
     cpl:              (t.monthlyCost > 0 && t.leadsGenerated > 0) ? Math.round(t.monthlyCost / t.leadsGenerated) : null,
+    cpr:              (t.monthlyCost > 0 && totalReplies > 0) ? Math.round(t.monthlyCost / totalReplies) : null,
+    cpm:              (t.monthlyCost > 0 && t.meetingsBooked > 0) ? Math.round(t.monthlyCost / t.meetingsBooked) : null,
   }
 }
 
@@ -265,9 +268,14 @@ export default function ToolsROI({ tools: sheetTools, leads = [] }) {
     }
   })
 
+  const countingTools    = allTools.filter(t => t.countsTowardTotalLeads !== false)
+  const excludedToolNames = new Set(
+    allTools.filter(t => t.countsTowardTotalLeads === false).map(t => (t.name || '').trim().toLowerCase())
+  )
+
   const totals = KPI_ROWS.reduce((acc, { key }) => ({
     ...acc,
-    [key]: allTools.reduce((s, t) => s + (t[key] || 0), 0),
+    [key]: (key === 'leadsGenerated' ? countingTools : allTools).reduce((s, t) => s + (t[key] || 0), 0),
   }), {})
   const totalMonthlyCost = allTools.reduce((s, t) => s + (t.monthlyCost || 0), 0)
 
@@ -276,8 +284,11 @@ export default function ToolsROI({ tools: sheetTools, leads = [] }) {
     [key]: localTools.reduce((s, t) => s + getCustomVal(t._id, key), 0),
   }), {})
 
-  // Team Totals: leads = unique pipeline count (not sum of per-tool counts, which double-counts)
-  const totalsDisplay = { ...totals, leadsGenerated: leads.length }
+  // Team Totals: leads = pipeline leads whose source doesn't match an excluded tool
+  const filteredLeadsCount = excludedToolNames.size === 0
+    ? leads.length
+    : leads.filter(l => !excludedToolNames.has((l.source || '').trim().toLowerCase())).length
+  const totalsDisplay = { ...totals, leadsGenerated: filteredLeadsCount }
 
   const totalEff = computeEfficiency({
     ...totalsDisplay,
@@ -286,9 +297,10 @@ export default function ToolsROI({ tools: sheetTools, leads = [] }) {
 
   const handleExport = () => {
     const customHeaders = customMetrics.map(m => m.label)
-    const headers = ['Tool', 'Source', ...KPI_ROWS.map(r => r.label), ...customHeaders, 'Monthly Cost', 'ROI', 'Email Reply%', 'Invite Reply%', 'Meeting Rate%', 'Proposal Rate%', 'Full Funnel%', 'Cost/Lead']
+    const headers = ['Tool', 'Source', 'Counts Toward Total Leads', ...KPI_ROWS.map(r => r.label), ...customHeaders, 'Monthly Cost', 'ROI', 'Email Reply%', 'Invite Reply%', 'Meeting Rate%', 'Proposal Rate%', 'Full Funnel%', 'Cost/Lead', 'Cost/Reply', 'Cost/Meeting']
     const rows = allTools.map(t => [
       t.name, t._local ? 'Manual' : 'Sheet',
+      t.countsTowardTotalLeads !== false ? 'Yes' : 'No',
       ...KPI_ROWS.map(({ key }) => key === 'revenueGenerated' ? fmtRev(t[key]) : (t[key] ?? 0)),
       ...customMetrics.map(({ key }) => t._local ? getCustomVal(t._id, key) : '—'),
       costLbl(t.monthlyCost),
@@ -298,7 +310,9 @@ export default function ToolsROI({ tools: sheetTools, leads = [] }) {
       t.meetingRate     !== null ? `${t.meetingRate}%`     : '—',
       t.proposalRate    !== null ? `${t.proposalRate}%`    : '—',
       t.overallFunnel   !== null ? `${t.overallFunnel}%`   : '—',
-      t.cpl             !== null ? `₹${t.cpl}`             : '—',
+      t.countsTowardTotalLeads !== false ? (t.cpl !== null ? `₹${t.cpl}` : '—') : 'N/A',
+      t.cpr             !== null ? `₹${t.cpr}`             : '—',
+      t.cpm             !== null ? `₹${t.cpm}`             : '—',
     ])
     exportToCsv([headers, ...rows], 'scirio-tools-roi.csv')
   }
@@ -365,6 +379,25 @@ export default function ToolsROI({ tools: sheetTools, leads = [] }) {
                       <span className="text-[9px] font-bold px-1.5 py-px rounded-full shrink-0"
                         style={{ background: 'rgba(14,165,233,0.08)', color: '#7dd3fc', border: '1px solid rgba(14,165,233,0.15)' }}>Sheet</span>
                     )}
+                    {tool.countsTowardTotalLeads === false && (
+                      <span className="text-[9px] font-bold px-1.5 py-px rounded-full shrink-0"
+                        style={{ background: 'rgba(239,68,68,0.1)', color: '#f87171', border: '1px solid rgba(239,68,68,0.2)' }}>
+                        excl. totals
+                      </span>
+                    )}
+                    {/* Toggle: counts toward total leads */}
+                    {tool._local && (
+                      <button
+                        onClick={e => { e.stopPropagation(); updateTool(tool._id, { countsTowardTotalLeads: !tool.countsTowardTotalLeads }) }}
+                        title={tool.countsTowardTotalLeads ? 'Counts toward total leads — click to exclude' : 'Excluded from total leads — click to include'}
+                        className="text-[9px] font-bold px-1.5 py-px rounded-full shrink-0 transition-all"
+                        style={tool.countsTowardTotalLeads
+                          ? { background: 'rgba(16,185,129,0.08)', color: '#34d399', border: '1px solid rgba(16,185,129,0.2)', cursor: 'pointer' }
+                          : { background: 'rgba(100,116,139,0.1)', color: '#64748b', border: '1px solid rgba(100,116,139,0.2)', cursor: 'pointer' }
+                        }>
+                        {tool.countsTowardTotalLeads ? '✓ leads' : '○ leads'}
+                      </button>
+                    )}
                   </div>
 
                   {/* Quick stats */}
@@ -406,7 +439,7 @@ export default function ToolsROI({ tools: sheetTools, leads = [] }) {
                   <div className="flex items-center gap-2">
                     {tool._local && (
                       <button onClick={e => { e.stopPropagation(); removeTool(tool._id) }}
-                        className="w-6 h-6 flex items-center justify-center rounded text-slate-600 hover:text-red-400 hover:bg-red-400/10 transition-all text-xs">
+                        className="w-8 h-8 flex items-center justify-center rounded text-slate-600 hover:text-red-400 hover:bg-red-400/10 transition-all text-xs">
                         ✕
                       </button>
                     )}
@@ -533,8 +566,10 @@ export default function ToolsROI({ tools: sheetTools, leads = [] }) {
                       <div className="mt-3 grid grid-cols-3 gap-2">
                         {[
                           { label: 'ROI', value: tool.roi !== null ? `${tool.roi}x` : '∞', color: '#38bdf8' },
-                          { label: 'Cost / Lead', value: tool.cpl !== null ? `₹${tool.cpl}` : '—', color: '#a78bfa' },
-                          { label: 'Cost / Meeting', value: (tool.monthlyCost > 0 && tool.meetingsBooked > 0) ? `₹${Math.round(tool.monthlyCost / tool.meetingsBooked)}` : '—', color: '#a78bfa' },
+                          tool.countsTowardTotalLeads === false
+                            ? { label: 'Cost / Reply', value: tool.cpr !== null ? `₹${tool.cpr}` : '—', color: '#fb923c' }
+                            : { label: 'Cost / Lead',  value: tool.cpl !== null ? `₹${tool.cpl}` : '—', color: '#a78bfa' },
+                          { label: 'Cost / Meeting', value: tool.cpm !== null ? `₹${tool.cpm}` : '—', color: '#a78bfa' },
                         ].map(({ label, value, color }) => (
                           <div key={label} className="rounded-xl px-3 py-2.5 text-center"
                             style={{ background: 'rgba(15,23,42,0.6)', border: '1px solid rgba(255,255,255,0.07)' }}>
@@ -555,7 +590,9 @@ export default function ToolsROI({ tools: sheetTools, leads = [] }) {
       {/* Team Totals */}
       {allTools.length > 1 && (
         <div className="rounded-2xl p-5" style={glassCard}>
-          <p className="text-xs font-bold uppercase tracking-widest text-slate-400 mb-4">Team Totals — All Tools Combined</p>
+          <p className="text-xs font-bold uppercase tracking-widest text-slate-400 mb-4">
+            Team Totals{excludedToolNames.size > 0 ? ` — Leads from ${countingTools.length} tool${countingTools.length !== 1 ? 's' : ''} (${excludedToolNames.size} excluded)` : ' — All Tools Combined'}
+          </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
             {KPI_ROWS.map(({ key, label }) => (
               <div key={key} className="rounded-xl px-3 py-2.5 text-center"

@@ -8,13 +8,29 @@ const inputStyle = {
   width: '100%', padding: '8px 12px', textAlign: 'right',
 }
 
-export default function EditTargets({ resolvedKpis = [], onClose, onSaved }) {
+// Maps KPI_DEFINITIONS keys → kpiRows names (the old system used by the dashboard)
+const KPI_DEF_TO_ROW_NAME = {
+  newLeads:        'New Leads added',
+  revenuePipeline: 'Revenue',
+  dealsWon:        'Closed Deal',
+  emailsSent:      'Emails Sent',
+  meetingsBooked:  'Discovery calls',
+  proposalsSent:   'Proposals sent',
+}
+
+export default function EditTargets({ resolvedKpis = [], leads = [], kpiRows = [], setKpiRows, onClose, onSaved }) {
   const { kpiTargets: savedTargets, saveKpiTargets: saveTargets, kpiTargetsDate: lastUpdated, saveKpiTargetsDate: saveLastUpdated } = useCrmContext()
 
   const [form, setForm] = useState(() => {
     const init = {}
     KPI_DEFINITIONS.forEach(k => {
-      init[k.key] = savedTargets?.[k.key] !== undefined ? String(savedTargets[k.key]) : ''
+      // Prefer kpiRows target for mapped KPIs so the form shows the live dashboard target
+      const rowName = KPI_DEF_TO_ROW_NAME[k.key]
+      const kpiRow  = rowName ? kpiRows.find(r => r.name === rowName) : null
+      const rowTarget = kpiRow?.target
+      const savedVal  = savedTargets?.[k.key]
+      const initial   = rowTarget !== undefined ? rowTarget : (savedVal !== undefined ? savedVal : '')
+      init[k.key] = initial !== '' && initial !== undefined ? String(initial) : ''
     })
     return init
   })
@@ -34,12 +50,35 @@ export default function EditTargets({ resolvedKpis = [], onClose, onSaved }) {
     const now = `${_td.getDate()} ${_TM[_td.getMonth()]} ${_td.getFullYear()}`
     saveTargets(targets)
     saveLastUpdated(now)
+
+    // Sync matching targets into kpiRows so the KPI cards reflect the new targets
+    if (setKpiRows && kpiRows.length > 0) {
+      const updated = kpiRows.map(row => {
+        const defKey = Object.entries(KPI_DEF_TO_ROW_NAME).find(([, name]) => name === row.name)?.[0]
+        if (defKey !== undefined && targets[defKey] !== undefined) {
+          return { ...row, target: targets[defKey] }
+        }
+        return row
+      })
+      setKpiRows(updated)
+    }
+
+    window.dispatchEvent(new Event('scirio:saved'))
     onSaved?.()
     onClose()
   }
 
-  // Find current resolved KPI by key for "current actual" display
-  const kpiMap = Object.fromEntries((resolvedKpis || []).map(k => [k.key, k]))
+  // Build lookup by name so kpiMap[kpiRow.name] works
+  const kpiMap = Object.fromEntries((resolvedKpis || []).map(k => [k.name, k]))
+
+  // Get the current actual for a KPI_DEFINITIONS entry
+  const getActual = (kpi) => {
+    const rowName = KPI_DEF_TO_ROW_NAME[kpi.key]
+    if (rowName && kpiMap[rowName]) return kpiMap[rowName].formattedActual
+    // For sheet KPIs without a kpiRows match, compute directly from leads
+    if (kpi.compute && leads.length > 0) return formatKpiValue(kpi.unit, kpi.compute(leads))
+    return null
+  }
 
   const GROUP_LABELS = {
     sheet: 'Auto from Sheet',
@@ -96,7 +135,7 @@ export default function EditTargets({ resolvedKpis = [], onClose, onSaved }) {
                 </div>
 
                 {KPI_DEFINITIONS.filter(k => k.sourceType === srcType).map((kpi, i, arr) => {
-                  const resolved = kpiMap[kpi.key]
+                  const currentVal = getActual(kpi)
                   return (
                     <div key={kpi.key}
                       className="grid grid-cols-3 items-center gap-3 px-4 py-3"
@@ -107,8 +146,8 @@ export default function EditTargets({ resolvedKpis = [], onClose, onSaved }) {
                       </div>
                       <div className="text-right">
                         <span className="text-sm font-bold"
-                          style={{ color: resolved?.actual !== null ? '#38bdf8' : '#475569' }}>
-                          {resolved ? resolved.formattedActual : '—'}
+                          style={{ color: currentVal !== null ? '#38bdf8' : '#475569' }}>
+                          {currentVal ?? '—'}
                         </span>
                       </div>
                       <div>

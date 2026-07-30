@@ -52,18 +52,19 @@ create table if not exists crm_freelancers (
 
 -- ── Tools / ROI ────────────────────────────────────────────────────────────────
 create table if not exists crm_tools (
-  id                uuid    default uuid_generate_v4() primary key,
-  name              text    not null,
-  leads_generated   integer default 0,
-  emails_sent       integer default 0,
-  email_replied     integer default 0,
-  invite_sent       integer default 0,
-  invite_replied    integer default 0,
-  meetings_booked   integer default 0,
-  proposal_sent     integer default 0,
-  revenue_generated numeric default 0,
-  monthly_cost      numeric default 0,
-  created_at        timestamptz default now()
+  id                          uuid    default uuid_generate_v4() primary key,
+  name                        text    not null,
+  leads_generated             integer default 0,
+  emails_sent                 integer default 0,
+  email_replied               integer default 0,
+  invite_sent                 integer default 0,
+  invite_replied              integer default 0,
+  meetings_booked             integer default 0,
+  proposal_sent               integer default 0,
+  revenue_generated           numeric default 0,
+  monthly_cost                numeric default 0,
+  counts_toward_total_leads   boolean default true,
+  created_at                  timestamptz default now()
 );
 
 -- ── Contacts ───────────────────────────────────────────────────────────────────
@@ -124,14 +125,73 @@ create table if not exists crm_settings (
   updated_at timestamptz default now()
 );
 
+-- ── Meeting Records ───────────────────────────────────────────────────────────
+create table if not exists crm_meeting_notes (
+  id            uuid        default uuid_generate_v4() primary key,
+  company       text        not null,
+  contact       text,
+  meeting_links jsonb       default '[]'::jsonb,
+  notes         text        default '',
+  created_at    timestamptz default now(),
+  updated_at    timestamptz default now()
+);
+
+-- ── Freelancer Meeting Recordings ─────────────────────────────────────────────
+create table if not exists crm_freelancer_recordings (
+  id                uuid        default uuid_generate_v4() primary key,
+  freelancer_name   text        not null,
+  recording_links   jsonb       default '[]'::jsonb,
+  notes             text        default '',
+  created_at        timestamptz default now(),
+  updated_at        timestamptz default now()
+);
+
+-- ── Lead Status Updates (dated follow-up notes, pivot grid) ───────────────────
+-- lead_id references a real crm_leads row when available (DB-sourced leads) so two leads that
+-- happen to share the same company+contact text (duplicate rows) never collide on the same
+-- entry. Sheet-sourced leads have no database id, so they still key off lead_key alone.
+create table if not exists lead_status_updates (
+  id             uuid        default uuid_generate_v4() primary key,
+  lead_key       text        not null,
+  lead_id        uuid        references crm_leads(id) on delete set null,
+  followup_date  date        not null,
+  update_text    text        not null default '',
+  created_at     timestamptz default now(),
+  updated_at     timestamptz default now()
+);
+create unique index if not exists lead_status_updates_lead_id_followup_date_key
+  on lead_status_updates (lead_id, followup_date) where lead_id is not null;
+create unique index if not exists lead_status_updates_lead_key_followup_date_null_key
+  on lead_status_updates (lead_key, followup_date) where lead_id is null;
+
+-- ── Import Batches (lets a whole CSV import be undone in one click) ───────────
+create table if not exists crm_import_batches (
+  id         uuid        default uuid_generate_v4() primary key,
+  type       text        not null,
+  filename   text,
+  item_ids   uuid[]      not null default '{}',
+  item_count integer     not null default 0,
+  created_at timestamptz default now()
+);
+
+-- ── Batch Undos (marks a batch as undone — history stays permanent, nothing is deleted) ─
+create table if not exists crm_batch_undos (
+  batch_id  uuid        primary key references crm_import_batches(id) on delete cascade,
+  undone_at timestamptz default now()
+);
+
 -- ── RLS: allow full anon access (internal tool, no auth required) ──────────────
-alter table crm_leads          enable row level security;
-alter table crm_freelancers    enable row level security;
-alter table crm_tools          enable row level security;
-alter table crm_contacts       enable row level security;
-alter table crm_lead_overrides enable row level security;
-alter table crm_kpi_history    enable row level security;
-alter table crm_settings       enable row level security;
+alter table crm_leads                  enable row level security;
+alter table crm_freelancers            enable row level security;
+alter table crm_tools                  enable row level security;
+alter table crm_contacts               enable row level security;
+alter table crm_lead_overrides         enable row level security;
+alter table crm_kpi_history            enable row level security;
+alter table crm_settings               enable row level security;
+alter table crm_freelancer_recordings  enable row level security;
+alter table lead_status_updates        enable row level security;
+alter table crm_import_batches         enable row level security;
+alter table crm_batch_undos            enable row level security;
 
 do $$ begin
   if not exists (select 1 from pg_policies where tablename = 'crm_leads'          and policyname = 'crm_leads_anon_all')          then create policy "crm_leads_anon_all"          on crm_leads          for all to anon using (true) with check (true); end if;
@@ -141,4 +201,9 @@ do $$ begin
   if not exists (select 1 from pg_policies where tablename = 'crm_lead_overrides' and policyname = 'crm_lead_overrides_anon_all') then create policy "crm_lead_overrides_anon_all" on crm_lead_overrides for all to anon using (true) with check (true); end if;
   if not exists (select 1 from pg_policies where tablename = 'crm_kpi_history'    and policyname = 'crm_kpi_history_anon_all')    then create policy "crm_kpi_history_anon_all"    on crm_kpi_history    for all to anon using (true) with check (true); end if;
   if not exists (select 1 from pg_policies where tablename = 'crm_settings'       and policyname = 'crm_settings_anon_all')       then create policy "crm_settings_anon_all"       on crm_settings       for all to anon using (true) with check (true); end if;
+  if not exists (select 1 from pg_policies where tablename = 'crm_meeting_notes'  and policyname = 'crm_meeting_notes_anon_all')  then create policy "crm_meeting_notes_anon_all"  on crm_meeting_notes  for all to anon using (true) with check (true); end if;
+  if not exists (select 1 from pg_policies where tablename = 'crm_freelancer_recordings' and policyname = 'crm_freelancer_recordings_anon_all') then create policy "crm_freelancer_recordings_anon_all" on crm_freelancer_recordings for all to anon using (true) with check (true); end if;
+  if not exists (select 1 from pg_policies where tablename = 'lead_status_updates' and policyname = 'lead_status_updates_anon_all') then create policy "lead_status_updates_anon_all" on lead_status_updates for all to anon using (true) with check (true); end if;
+  if not exists (select 1 from pg_policies where tablename = 'crm_import_batches' and policyname = 'crm_import_batches_anon_all') then create policy "crm_import_batches_anon_all" on crm_import_batches for all to anon using (true) with check (true); end if;
+  if not exists (select 1 from pg_policies where tablename = 'crm_batch_undos'    and policyname = 'crm_batch_undos_anon_all')    then create policy "crm_batch_undos_anon_all"    on crm_batch_undos    for all to anon using (true) with check (true); end if;
 end $$;
