@@ -95,12 +95,17 @@ function KpiAnalysis({ kpiHistory = [], rows = [] }) {
     return months.map(m => {
       const entries = kpiHistory.filter(r => monthKey(r.weekStart) === m)
       const vals = {}
+      const weekCounts = {}
       kpiNames.forEach(name => {
         const nameEntries = entries.filter(e => e.name === name)
         vals[name] = nameEntries.reduce((s, e) => s + (e.actual || 0), 0)
+        // Each KPI can be logged for a different number of weeks in the same month
+        // (e.g. one KPI skipped for a week) — the target multiplier must use that
+        // KPI's own logged-week count, not the count of the busiest KPI that month.
+        weekCounts[name] = [...new Set(nameEntries.map(e => e.weekStart))].length
       })
       const weekCount = [...new Set(entries.map(e => e.weekStart))].length
-      return { month: m, vals, weekCount }
+      return { month: m, vals, weekCount, weekCounts }
     })
   }, [kpiHistory, kpiNames])
 
@@ -178,7 +183,9 @@ function KpiAnalysis({ kpiHistory = [], rows = [] }) {
                 </td>
                 {visibleKpis.map(name => {
                   const val    = row.vals[name]
-                  const target = view === 'weekly' ? targetMap[name] : (targetMap[name] || 0) * (row.weekCount || 4)
+                  const target = view === 'weekly'
+                    ? targetMap[name]
+                    : (targetMap[name] || 0) * (row.weekCounts?.[name] || 0)
                   const pct    = (target > 0 && val != null) ? Math.round((val / target) * 100) : null
                   const color  = pct === null ? '#64748b' : pct >= 100 ? '#10b981' : pct >= 75 ? '#f59e0b' : pct >= 50 ? '#f97316' : '#ef4444'
                   return (
