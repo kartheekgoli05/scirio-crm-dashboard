@@ -1,4 +1,4 @@
--- SciRio CRM Dashboard — Personal Supabase Setup
+-- Sales Analytics and CRM Dashboard — Personal Supabase Setup
 -- Run in: Supabase Dashboard → SQL Editor → New query → Run
 -- Safe to re-run (uses IF NOT EXISTS / OR REPLACE)
 

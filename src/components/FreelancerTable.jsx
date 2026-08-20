@@ -214,7 +214,7 @@ export default function FreelancerTable({ freelancers: sheetFreelancers }) {
         return [f.name, m.label, target, actual, pct]
       })
     )
-    exportToCsv([headers, ...rows], `scirio-freelancers-${weekLabel.replace(/[^a-z0-9]/gi, '-')}.csv`)
+    exportToCsv([headers, ...rows], `crm-freelancers-${weekLabel.replace(/[^a-z0-9]/gi, '-')}.csv`)
   }
 
   const glassTable = {

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 
-const LS_SHEET_KEY   = 'scirio_sheet_id'
-const LS_REFRESH_KEY = 'scirio_refresh_mins'
+const LS_SHEET_KEY   = 'crm_sheet_id'
+const LS_REFRESH_KEY = 'crm_refresh_mins'
 
 const parseBool = (v) => v === true || v === 'TRUE' || v === 'true' || v === 'Yes' || v === 1
 

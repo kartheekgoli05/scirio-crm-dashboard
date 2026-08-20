@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useCrmContext } from '../context/CrmContext'
 
-const STORAGE_KEY = 'scirio_backups_v1'
+const STORAGE_KEY = 'crm_backups_v1'
 const MAX_BACKUPS  = 7
 
 function loadBackups() {

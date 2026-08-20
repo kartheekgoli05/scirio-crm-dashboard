@@ -4,9 +4,9 @@ import {
   formatKpiValue, formatKpiGap, getSeverity,
 } from '../lib/kpiDefinitions'
 
-const LS_TARGETS = 'scirio_kpi_targets'
-const LS_PULSE   = 'scirio_weekly_pulse'
-const LS_HISTORY = 'scirio_kpi_history'
+const LS_TARGETS = 'crm_kpi_targets'
+const LS_PULSE   = 'crm_weekly_pulse'
+const LS_HISTORY = 'crm_kpi_history'
 
 function readLS(key) {
   try { return JSON.parse(localStorage.getItem(key)) } catch { return null }

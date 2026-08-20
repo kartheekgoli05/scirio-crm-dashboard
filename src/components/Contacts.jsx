@@ -895,7 +895,7 @@ export default function Contacts() {
         .join(',')
     )
     const blob = new Blob([headers + '\n' + rows.join('\n')], { type: 'text/csv' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'scirio-contacts.csv'; a.click()
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'crm-contacts.csv'; a.click()
   }
 
   const Sel = ({ value, onChange, options }) => (

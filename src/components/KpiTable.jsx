@@ -322,7 +322,7 @@ export default function KpiTable({ resolvedKpis = [], rows = DEFAULT_KPI_LIST, s
         SEVERITY_STYLES[k.severity]?.label || '—',
       ]),
     ]
-    exportCSV(rows2, 'scirio-kpi-tracker.csv')
+    exportCSV(rows2, 'crm-kpi-tracker.csv')
   }
 
   const TH = ({ children, k, className = '' }) => {

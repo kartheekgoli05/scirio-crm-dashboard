@@ -1,3 +1,3 @@
 export function notifySaved() {
-  window.dispatchEvent(new CustomEvent('scirio:saved'))
+  window.dispatchEvent(new CustomEvent('crm:saved'))
 }

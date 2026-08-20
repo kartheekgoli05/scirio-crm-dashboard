@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════════
--- SciRio CRM Dashboard — DEMO SEED DATA (portfolio use)
+-- Sales Analytics & CRM Dashboard — DEMO SEED DATA (portfolio use)
 --
 -- Every company, person, email and number below is invented. Nothing here comes
 -- from any real customer record.

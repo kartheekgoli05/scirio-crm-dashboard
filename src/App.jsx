@@ -187,8 +187,8 @@ function SaveToast() {
       clearTimeout(timerRef.current)
       timerRef.current = setTimeout(() => setVisible(false), 2000)
     }
-    window.addEventListener('scirio:saved', handler)
-    return () => { window.removeEventListener('scirio:saved', handler); clearTimeout(timerRef.current) }
+    window.addEventListener('crm:saved', handler)
+    return () => { window.removeEventListener('crm:saved', handler); clearTimeout(timerRef.current) }
   }, [])
 
   return (
@@ -610,8 +610,8 @@ class ErrorBoundary extends React.Component {
     // a real error — the fix is just a fresh copy of the current build, so reload once instead
     // of showing a scary crash screen. Guarded so a genuinely broken chunk doesn't reload forever.
     const isStaleChunk = /fetch dynamically imported module|error loading dynamically imported module/i.test(error?.message || '')
-    if (isStaleChunk && !sessionStorage.getItem('scirio_stale_chunk_reload')) {
-      sessionStorage.setItem('scirio_stale_chunk_reload', '1')
+    if (isStaleChunk && !sessionStorage.getItem('crm_stale_chunk_reload')) {
+      sessionStorage.setItem('crm_stale_chunk_reload', '1')
       window.location.reload()
     }
   }
@@ -722,10 +722,10 @@ export default function App() {
                   textShadow: '0 0 30px rgba(14,165,233,0.2)',
                 }}
               >
-                SciRio CRM Dashboard
+                Sales Analytics &amp; CRM Dashboard
               </h1>
               <p className="text-[11px] text-slate-500 hidden sm:block tracking-wide">
-                B2B Science Communication · Sales Outreach Tracker
+                Lead Pipeline · KPI Tracking · Team Performance
               </p>
             </div>
           </div>

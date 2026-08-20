@@ -14,10 +14,10 @@ const isOverdue  = (d) => d && new Date(d) < new Date(new Date().toDateString())
 const isDueSoon  = (d) => { if (!d) return false; const diff = (new Date(d) - new Date(new Date().toDateString())) / 86400000; return diff >= 0 && diff <= 2 }
 const isDueToday = (d) => d && new Date(d).toDateString() === new Date().toDateString()
 
-// ── SciRio Pipeline Stages ────────────────────────────────────────────────
+// ── Pipeline Stages ────────────────────────────────────────────────
 const STAGES = [
   { num: '01', name: 'Cold Email Outreach to be sent', short: 'Cold Email',    desc: 'Lead identified via cold email channel. No contact made yet.',              action: 'Write and send the first cold email — keep it short, relevant, and personalised to their work.',  color: { bg: 'rgba(6,182,212,0.15)',   border: 'rgba(6,182,212,0.38)',   text: '#67e8f9', dot: '#06b6d4' } },
-  { num: '02', name: 'Intro Email to be sent',         short: 'Intro Email',   desc: 'Lead identified. No contact made yet.',                                     action: 'Send the SciRio introduction email with booking link.',                                           color: { bg: 'rgba(100,116,139,0.18)', border: 'rgba(100,116,139,0.4)', text: '#94a3b8', dot: '#64748b' } },
+  { num: '02', name: 'Intro Email to be sent',         short: 'Intro Email',   desc: 'Lead identified. No contact made yet.',                                     action: 'Send the introduction email with booking link.',                                           color: { bg: 'rgba(100,116,139,0.18)', border: 'rgba(100,116,139,0.4)', text: '#94a3b8', dot: '#64748b' } },
   { num: '03', name: 'Follow up needed',               short: 'Follow up',     desc: 'Email sent but no response yet.',                                           action: 'Send a follow up via email or WhatsApp.',                                                        color: { bg: 'rgba(249,115,22,0.15)',  border: 'rgba(249,115,22,0.35)',  text: '#fdba74', dot: '#f97316' } },
   { num: '04', name: 'Ready to call',                  short: 'Ready to call', desc: 'Lead responded positively.',                                                action: 'Send automated email with Zoho Bookings link for lead to pick a slot.',                          color: { bg: 'rgba(14,165,233,0.15)', border: 'rgba(14,165,233,0.35)', text: '#7dd3fc', dot: '#0ea5e9' } },
   { num: '05', name: 'Meeting Scheduled',              short: 'Meeting Set',   desc: 'Lead has booked a slot.',                                                   action: 'Prepare for discovery call. Confirmation auto-sent to lead.',                                     color: { bg: 'rgba(59,130,246,0.15)', border: 'rgba(59,130,246,0.35)', text: '#93c5fd', dot: '#3b82f6' } },
@@ -1469,7 +1469,7 @@ export default function LeadTable({ leads, dbLeads = [], addLead, updateLead, de
         d.proposalSent?'Yes':'No', formatPipeline(d.pipelineValue),
         d.followUpDate||'', d.dealStatus||'', d.assignedTo||'', (d.notes||'').replace(/\n/g,' ')]
     })
-    exportToCsv([headers, ...rows], 'scirio-leads.csv')
+    exportToCsv([headers, ...rows], 'crm-leads.csv')
   }
 
   const glass = { background: 'linear-gradient(135deg,rgba(15,23,42,0.85) 0%,rgba(30,41,59,0.65) 100%)', backdropFilter: 'blur(20px)', border: '1px solid rgba(255,255,255,0.07)', boxShadow: '0 4px 24px rgba(0,0,0,0.3)' }

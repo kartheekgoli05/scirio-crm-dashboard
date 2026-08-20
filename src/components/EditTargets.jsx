@@ -63,7 +63,7 @@ export default function EditTargets({ resolvedKpis = [], leads = [], kpiRows = [
       setKpiRows(updated)
     }
 
-    window.dispatchEvent(new Event('scirio:saved'))
+    window.dispatchEvent(new Event('crm:saved'))
     onSaved?.()
     onClose()
   }

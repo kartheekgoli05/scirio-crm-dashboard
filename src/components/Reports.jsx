@@ -319,7 +319,7 @@ export default function Reports({ kpis, leads, kpiHistory }) {
       ...periods.map(p => p.kpis[name]?.target ?? ''),
       ...periods.map(p => p.kpis[name] ? `${p.kpis[name].pct}%` : ''),
     ])
-    exportToCsv([headers, ...rows], `scirio-${period}-report.csv`)
+    exportToCsv([headers, ...rows], `crm-${period}-report.csv`)
   }
 
   const sectionCard = (title, icon, children) => (
